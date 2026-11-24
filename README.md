@@ -112,6 +112,9 @@ Without a check it waits for Docker's own health check, or else half a minute wi
 - **Calibration** from MowBite: the values go into `mower_params.yaml` with the mower idle in its dock (it waits up to
   30 minutes for that), then OpenMower starts again on them. Only the known values within their bounds. The file before
   is kept: "Back" puts it back the same way, and if OpenMower doesn't come up on new values the file goes back by itself.
+- **Sounds** (OpenMower 1.5.0 or newer, not in its legacy mode): on, volume and language from MowBite go into
+  `mower_params.yaml` the same way, the language only as one of the sound files OpenMower has. Its copy of the file
+  before is kept apart from the calibration's, and a calibration's "Back" isn't taken once sounds were set after it.
 - **MowBite OS instead of OpenMower:** its card offers the switch once MowBite OS has a stable release for your mower
   and you picked your mower's model in MowBite (only the models that fit it). The release comes from MowBite's signed
   list of releases, its image by its digest. With the mower idle in its dock it keeps OpenMower's data, stops its
@@ -185,6 +188,9 @@ network.
   the release has them, `?models=<key>` the picture
 - `POST ?calib` with lines `<path> <value>`: a calibration into `mower_params.yaml`, only the paths and bounds in
   `status.calib_paths`. `?calib=back`: the file before the last one back. `status.calib` says how it went
+- `POST ?sound` with lines `enabled true|false`, `volume <-1 to 100>`, `language <code>`: OpenMower's sounds into
+  `mower_params.yaml` the same way, while `status.sound_values` is there, a language of `status.sound_languages`.
+  `status.sound` says how it went
 - `POST ?containers`: the containers of your stacks into the GET's `containers` (name, stack, state, since, restarts,
   image). `POST ?logs=<name>`: that container's last lines with passwords and logins out, then `GET ?logs`.
   `POST ?restart=<name>`: a running one of that list started again (OpenMower only idle in its dock, never next to

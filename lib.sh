@@ -150,6 +150,24 @@ calib_valid() {
     END { if (bad || out == "") exit 1; print out }
   '
 }
+# what may be set of OpenMower's sounds (1.5.0 on, not in its legacy mode) in mower_params.yaml: its name for apps, its
+# key in the sound block (calib.sh knows where that is) and the values it takes. a language is the code of one of the
+# sounds_<code>.yaml in SOUNDS in OpenMower's container, written as that file's path
+SOUND='enabled enabled true|false
+volume volume -1|[0-9]|[1-9][0-9]|100
+language config_file [a-z]{2,3}(_[A-Z]{2})?'
+SOUNDS=/opt/open_mower_ros/src/open_mower/params
+# lines "<name> <value>" of a request: each a name of the list, once, with a value it takes, a language only one of $1
+# (the codes offered). the pairs on one line, 1 when one isn't like that or there's none
+sound_valid() {
+  awk -v list="$SOUND" -v langs=" $1 " '
+    BEGIN { n = split(list, l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); re[f[1]] = "^(" f[3] ")$" } }
+    NF == 0 { next }
+    NF != 2 || !($1 in re) || ($1 in seen) || $2 !~ re[$1] || ($1 == "language" && !index(langs, " " $2 " ")) { bad = 1; exit }
+    { seen[$1] = 1; out = out (out == "" ? "" : " ") $1 " " $2 }
+    END { if (bad || out == "") exit 1; print out }
+  '
+}
 
 # the repository of an image reference (its tag or digest off)
 repo_of() { printf '%s' "$1" | sed 's/@.*//; s/:[^:/]*$//'; }

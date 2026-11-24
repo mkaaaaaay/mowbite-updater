@@ -287,7 +287,7 @@ const DE = {
   'this version of MowBite OS has no setup for this mower': 'diese Version von MowBite OS bringt keine Einrichtung für diesen Mäher mit',
   "OpenMower doesn't run right now": 'OpenMower läuft gerade nicht',
   "OpenMower's update without a copy isn't finished yet": 'das Update von OpenMower ohne Kopie ist noch nicht fertig',
-  'something else has to be finished first (an update, data put back or a calibration)': 'erst muss etwas anderes fertig werden (ein Update, zurückgespielte Daten oder eine Kalibrierung)',
+  'something else has to be finished first (an update, data put back, a calibration or sound settings)': 'erst muss etwas anderes fertig werden (ein Update, zurückgespielte Daten, eine Kalibrierung oder Sound-Einstellungen)',
   "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite":
     'MowBite OS hat noch nichts für diesen Mäher, oder sein Modell ist in MowBite nicht gewählt',
   "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone":
@@ -1383,7 +1383,7 @@ const OS_NOT = {
   files: 'this version of MowBite OS has no setup for this mower',
   openmower: "OpenMower doesn't run right now",
   nokeep: "OpenMower's update without a copy isn't finished yet",
-  pending: 'something else has to be finished first (an update, data put back or a calibration)',
+  pending: 'something else has to be finished first (an update, data put back, a calibration or sound settings)',
   stack: "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone",
   prev: "there's no room for both, and OpenMower's version couldn't be downloaded again for the way back",
   model: "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite",

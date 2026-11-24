@@ -23,6 +23,9 @@
 #   POST ?calib         lines "<path> <value>": a calibration written into OpenMower's mower_params.yaml within the next
 #                       minute, idle in the dock (waits up to 30 minutes for it), OpenMower started again on it. only the
 #                       paths and bounds of calib_paths. ?calib=back: the file before the last one back the same way
+#   POST ?sound         lines "<name> <value>": OpenMower's sound settings (enabled true|false, volume -1 to 100,
+#                       language one of sound_languages) into mower_params.yaml the same way, only while sound_values
+#                       is there
 #   POST ?room          list what can be deleted to make room
 #   POST ?free=<what>   delete img:<id> (one from that list), all but the ways back or cache (the build cache)
 #   POST ?containers    list the containers of the stacks (in the GET's containers)
@@ -153,6 +156,13 @@ POST)
     request "calib $pairs"
     ;;
   calib=back) request "calib back" ;;
+  # OpenMower's sound settings for mower_params.yaml, lines "<name> <value>" from its list (SOUND), only while offered
+  sound)
+    len=${CONTENT_LENGTH:-0}
+    [ "$len" -gt 0 ] && [ "$len" -le 1000 ] && [ -n "$(get sound_values)" ] || plain bad
+    pairs=$(head -c "$len" | sound_valid "$(get sound_languages)") || plain bad
+    request "sound $pairs"
+    ;;
   self) request self ;;
   room) request room ;;
   containers) request containers ;;

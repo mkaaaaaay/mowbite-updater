@@ -86,6 +86,11 @@ form status os_safety check_failed
 form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
+form status sound error <unix s> hold|not_docked|not_running
+form status sound refused <unix s> stopped|os_host|no_sound|language|no_params|missing_ll/services|not_a_block_<path> (else another why of calib.sh, _ for its spaces)
+form status sound waiting|written <unix s>
+form status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
+form status sound_values enabled:<true|false> volume:<-1 to 100> language:<code>, each as the file has it, - when it hasn't, other when apps can't take it
 form status switch_os openmower export|stop|om|data|start [map|old [lost]]
 form status switch_os os back rolled_back|error <why>
 form status switch_os os pull|stop|drop|start|wait
@@ -113,6 +118,7 @@ request now
 request now=* | back=*
 request room
 request self
+request sound
 request switch=openmower
 request switch=os
 setting <part>
@@ -201,6 +207,10 @@ status restarted
 status result
 status run_parts
 status self_night
+status sound
+status sound_languages
+status sound_pending
+status sound_values
 status started
 status switch_os
 status taken

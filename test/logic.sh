@@ -29,8 +29,8 @@ mkdir -p /fake/bin /fake/c /fake/rows /st /vol
 : > /fake/refs
 # docker as the updater asks it, on the files in /fake: containers (c/<name>/: image, ref, status, started, mounts as
 # "type|source|destination|rw"), images by ref (refs: "<ref> <id> <digest>"), their layers (layers: "<id> <layer>..."),
-# a repository's rows for docker images (rows/<repo>), what it was asked (calls). its helpers with data.sh run here,
-# their mounts as links
+# a repository's rows for docker images (rows/<repo>), what it was asked (calls), OpenMower's sounds (sounds, legacy:
+# without its sound settings). its helpers with data.sh and calib.sh run here, their mounts as links
 cat > /fake/bin/docker << 'EOF'
 #!/bin/sh
 F=/fake
@@ -99,11 +99,12 @@ image)
   esac
   ;;
 run)
-  # (data.sh in a helper: its mounts linked where it looks)
-  while [ $# -gt 0 ] && [ "$1" != /data.sh ]; do
-    case $1 in -v) case $2 in *:/s:*) ln -sfn "${2%%:/s:*}" /s ;; *:/o) ln -sfn "${2%:/o}" /o ;; *:/b:ro) ln -sfn "${2%:/b:ro}" /b ;; esac ;; esac
+  # (data.sh or calib.sh in a helper: its mounts linked where it looks)
+  while [ $# -gt 0 ] && [ "$1" != /data.sh ] && [ "$1" != /calib.sh ]; do
+    case $1 in -v) case $2 in *:/s:*) ln -sfn "${2%%:/s:*}" /s ;; *:/o) ln -sfn "${2%:/o}" /o ;; *:/b:ro) ln -sfn "${2%:/b:ro}" /b ;; *:/p) ln -sfn "${2%:/p}" /p ;; esac ;; esac
     shift
   done
+  [ "$1" = /calib.sh ] && shift && exec sh /r/calib.sh "$@"
   shift
   [ "$1" = put ] && echo "putting $(sed -n 's/^data_put //p' /st/status) | $(sed -n 's/^progress //p' /st/status)" >> $F/calls
   [ -e "$F/fail_$1" ] || [ -e "$F/fail_$1_${3:-}" ] && exit 1
@@ -143,6 +144,14 @@ ps)
   ;;
 rename) mv "$F/c/$2" "$F/c/$3" ;;
 exec)
+  # (the files of OpenMower's params in sounds, after its sound settings asked for: none with legacy)
+  case $* in
+  *'ls /opt/open_mower_ros/src/open_mower/params'*)
+    case $* in *'rosparam get /ll/services/sound/config_file'*) [ ! -e $F/legacy ] || exit 1 ;; esac
+    cat $F/sounds
+    exit
+    ;;
+  esac
   [ -e $F/page ] || exit 1
   [ ! -e $F/page_until ] || [ "$(cat $F/clock)" -lt "$(cat $F/page_until)" ] || exit 1
   printf '{"status":{"started":"%s"}}\n' "$(sed -n 's/^started //p' /st/status)"
@@ -325,6 +334,78 @@ sh /r/calib.sh undo m.yaml > /dev/null
 sh /r/calib.sh sound undo m.yaml > /dev/null
 [ "$(grep -cE 'ticks_per_m: 1200$|volume: 30$' /p/m.yaml)" = 2 ] || bad "copies: the sound's file before back not its own: $(cat /p/m.yaml)"
 rm -rf /p
+# --- the sound settings from its interface to OpenMower started again on them ---
+sed 's|^request() {.*|request() { echo "$1" >> /fake/req; plain ok; }|' /r/www/cgi-bin/updater > /fake/cgi
+post() { printf '%s' "$2" | REQUEST_METHOD=POST CONTENT_TYPE=application/json QUERY_STRING=$1 CONTENT_LENGTH=${#2} sh /fake/cgi 2> /dev/null | tail -n1; }
+PF=/vol/params/mower_params.yaml
+sounds() {
+  fresh
+  printf 'll:\n  services:\n    gps:\n      baud_rate: 921600\n' > $PF
+  cp $PF /fake/params
+  printf 'openmower_defaults_v2.yaml\nsounds_de.yaml\nsounds_en.yaml\nsounds_pt_BR.yaml\nsounds_EN.yaml\nsounds_de.yaml.bak\n' > /fake/sounds
+  rm -f /fake/req /fake/legacy
+}
+sounds
+sound_look
+[ "$(get sound_languages)" = "de en pt_BR" ] && [ "$(get sound_values)" = "enabled:- volume:- language:-" ] ||
+  bad "sound: offered as $(get sound_languages), $(get sound_values)"
+[ "$(post sound "$(printf 'enabled true\nvolume 60\nlanguage de\n')")" = ok ] && [ "$(cat /fake/req)" = "sound enabled true volume 60 language de" ] ||
+  bad "sound: the interface didn't take it: $(cat /fake/req 2> /dev/null)"
+rm -f /fake/req
+for b in 'foo 1' 'volume 101' 'volume -2' 'volume 6.5' 'enabled yes' 'language fr' 'language /opt/x/sounds_de.yaml' 'language ../de' \
+  "$(printf 'volume 1\nvolume 2')" 'volume'; do
+  [ "$(post sound "$b")" = bad ] || bad "sound: the interface took $b"
+done
+[ ! -e /fake/req ] || bad "sound: asked for: $(cat /fake/req)"
+(
+  seen() { :; }
+  change sound "enabled true volume 60 language de"
+)
+[ "$(get sound | cut -d' ' -f1)" = written ] && called '^restart om' && called unhold && [ "$(get sound_values)" = "enabled:true volume:60 language:de" ] ||
+  bad "sound: not written: $(get sound), $(get sound_values), $(tr '\n' '|' < /fake/calls)"
+grep -q '^      config_file: /opt/open_mower_ros/src/open_mower/params/sounds_de.yaml$' $PF && [ -z "$(get calib_last)" ] ||
+  bad "sound: the file: $(cat $PF)"
+set -- $PF.mowbite-*
+case $* in "$PF.mowbite-sound-"[0-9]*) [ $# = 1 ] ;; *) false ;; esac || bad "sound: its copy: $*"
+# OpenMower doesn't answer on it: the file before back, started again on that
+cp $PF /fake/params
+(
+  seen() { [ -e /fake/seen_once ] || { touch /fake/seen_once; return 1; }; }
+  change sound "volume 30"
+)
+rm -f /fake/seen_once
+[ "$(get sound | cut -d' ' -f1,3)" = "error not_running" ] && cmp -s $PF /fake/params || bad "sound: not back when OpenMower didn't answer: $(get sound)"
+# out of the dock: it waits, nothing written. a language OpenMower hasn't, or none at all, or OpenMower stopped: refused
+echo "0 MOWING" > /fake/mower
+: > /fake/calls
+(change sound "volume 30")
+[ "$(get sound | cut -d' ' -f1)" = waiting ] && [ "$(get sound_pending | cut -d' ' -f2-)" = "volume 30" ] && cmp -s $PF /fake/params &&
+  ! called restart || bad "sound: out of the dock: $(get sound), $(get sound_pending)"
+echo 1 > /fake/mower
+for w in "language fr|language" "volume 30|no_sound" "volume 30|stopped"; do
+  case ${w#*|} in no_sound) : > /fake/legacy ;; stopped) echo exited > /fake/c/om/status ;; esac
+  : > /fake/calls
+  (change sound "${w%|*}")
+  [ "$(get sound | cut -d' ' -f1,3)" = "refused ${w#*|}" ] && [ -z "$(get sound_pending)" ] && cmp -s $PF /fake/params && ! called restart ||
+    bad "sound: ${w%|*} not refused as ${w#*|}: $(get sound)"
+done
+# not offered: OpenMower without its sound settings (below 1.5.0 or in its legacy mode), a file without ll/services
+sound_look
+[ -z "$(get sound_values)$(get sound_languages)" ] && [ "$(post sound 'volume 30')" = bad ] || bad "sound: offered without them: $(get sound_values)"
+sounds
+echo "ll: {}" > $PF
+sound_look
+[ -z "$(get sound_values)$(get sound_languages)" ] || bad "sound: offered for a file it can't write: $(get sound_values)"
+# a calibration the same way, its copies its own
+sounds
+printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n' > $PF
+(
+  seen() { :; }
+  change calib "ll/services/diff_drive/ticks_per_m 1200"
+)
+[ "$(get calib | cut -d' ' -f1)" = written ] && grep -q 'ticks_per_m: 1200$' $PF && [ "$(get calib_last | cut -d' ' -f2-)" = "ll/services/diff_drive/ticks_per_m 1000 1200" ] &&
+  [ -n "$(get calib_backup)" ] || bad "calib: not written: $(get calib), $(get calib_last)"
+rm -f /fake/params /fake/sounds /fake/req /fake/legacy
 # --- a stack's file changed: noted before it's in place, a stop in between leaves it as it was ---
 mkdir -p /cf
 printf 'VERSION="edge"\n' > /cf/.env
@@ -1728,7 +1809,7 @@ os_look
 echo r/om@sha256:dom > /fake/reg_gone
 os_look
 [ "$(get os_switch)" = "no prev" ] || bad "os: OpenMower deleted though its registry hasn't it: $(get os_switch)"
-for w in datum data registry image import writable files openmower pending stack; do
+for w in datum data registry image import writable files openmower pending sound stack; do
   os_fresh
   case $w in
   datum) echo 'll/services/gps/datum_long 9.2' > /fake/datum ;;
@@ -1740,10 +1821,11 @@ for w in datum data registry image import writable files openmower pending stack
   files) rm /fake/osimg/mosquitto.conf ;;
   openmower) echo exited > /fake/c/om/status ;;
   pending) status pending_mowbite x ;;
+  sound) status sound_pending 1000 volume 30 ;;
   stack) mkdir /stacks/mowbite-os ;;
   esac
   os_look
-  case $w in writable) w=import ;; esac
+  case $w in writable) w=import ;; sound) w=pending ;; esac
   [ "$(get os_switch)" = "no $w" ] || bad "os: $w not said: $(get os_switch)"
   echo 'listener 1883' > /fake/osimg/mosquitto.conf
 done

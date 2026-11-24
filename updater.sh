@@ -176,7 +176,7 @@ EOF
 # the mower's state after HOLD_WAIT. on each of OpenMower's brokers, MowBite is on one of them
 HOLD_FOR=1500
 HOLD_WAIT=${UPDATER_HOLD_WAIT:-10}
-# how long a calibration waits for the mower idle in the dock (s)
+# how long a calibration or sound settings wait for the mower idle in the dock (s)
 CALIB_WAIT=${UPDATER_CALIB_WAIT:-1800}
 held=
 held_m=
@@ -2556,7 +2556,7 @@ os_look() {
   os_model=$(conf os_model "")
   os_platform=$(os_fit "$os_model") || { status os_switch no model; return 1; }
   if nokeep_busy; then status os_switch no nokeep; return 1; fi
-  if grep -qE '^(pending_[a-z0-9_]+|gone_[a-z0-9_]+|data_put|calib_pending|openmower_missing) ' "$STATUS" 2> /dev/null; then
+  if grep -qE '^(pending_[a-z0-9_]+|gone_[a-z0-9_]+|data_put|calib_pending|sound_pending|openmower_missing) ' "$STATUS" 2> /dev/null; then
     status os_switch no pending
     return 1
   fi
@@ -3184,7 +3184,7 @@ os_om_back() {
   outcome os back "$(now)" ${how:-old}
 }
 
-# --- a calibration: values measured on the mower written into OpenMower's mower_params.yaml ---
+# --- a calibration and OpenMower's sounds: values written into OpenMower's mower_params.yaml ---
 
 # where the file lies, "<what to mount>|<file>": the mount of OpenMower's container at /data/params (a folder, or a
 # volume by its name), else a mower_params.yaml mounted on its own (its folder then). nothing when there's none, or
@@ -3199,12 +3199,15 @@ calib_where() {
       END { if (!found && one != "") print one }
     ' | grep .
 }
-# calib.sh in a helper of its own image with that folder alone and no network: what it says
+# calib.sh in a helper of its own image with that folder alone and no network: what it says. first calib or sound
+# when it's for one of them (sound: the keys of its block, its own copies)
 calib_run() {
-  local w what="$1"
+  local w what s=
+  case $1 in calib) shift ;; sound) s=sound && shift ;; esac
+  what=$1
   shift
   w=$(calib_where) || return 1
-  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh "$what" "${w#*|}" "$@" 2>&1
+  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh ${s:+"$s"} "$what" "${w#*|}" "$@" 2>&1
 }
 # for apps: calib_paths "<name>:<path>:<unit>:<min>:<max>:<value>" each, only for the paths the file has, and
 # calib_backup <unix> of the newest copy before. neither when the file can't be found or read
@@ -3224,71 +3227,132 @@ calib_look() {
   # shellcheck disable=SC2046
   status calib_backup $(printf '%s\n' "$out" | sed -n 's/^backup .*\.mowbite-\([0-9]*\)$/\1/p')
 }
-# a calibration's pairs "<path> <value>" written (checked against CALIB before), or "back" to the copy before the last
-# one: only idle in the dock with MowBite's schedule held, OpenMower started again on it and seen answering, else the
-# file as it was and OpenMower started on that. not in the dock it waits for it (calib_pending, the newest request,
-# tried each round for CALIB_WAIT)
-calib() {
-  local out img since
+# the codes of the sounds OpenMower has (its sounds_<code>.yaml), only while it answers with its sound settings: none
+# below 1.5.0 or in its legacy mode
+sound_langs() {
+  local re
+  re=$(printf '%s\n' "$SOUND" | awk '$1 == "language" { print $3 }')
+  timeout 20 docker exec "$OM" bash -lc ". /opt/open_mower_ros/devel/setup.bash && rosparam get /ll/services/sound/config_file > /dev/null && ls $SOUNDS" 2> /dev/null |
+    sed -nE "s/^sounds_($re)\\.yaml\$/\\1/p" | sort | tr '\n' ' ' | sed 's/ $//' | grep .
+}
+# for apps, while OpenMower has its sound settings and the file takes them: sound_values "<name>:<value>" each, - when
+# the file doesn't have it, other for one apps can't take (a language from a file of its own), and sound_languages
+# "<code> ...". neither else
+sound_look() {
+  local langs out
+  # shellcheck disable=SC2046
+  if ! langs=$(sound_langs) || ! out=$(calib_run sound read $(printf '%s\n' "$SOUND" | cut -d' ' -f2)); then
+    status sound_values
+    status sound_languages
+    return 0
+  fi
+  # shellcheck disable=SC2086
+  status sound_languages $langs
+  # shellcheck disable=SC2046
+  status sound_values $(printf '%s\n' "$out" | awk -v list="$SOUND" -v pre="$SOUNDS/sounds_" '
+    BEGIN { n = split(list, l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); name[i] = f[1]; key[i] = f[2]; re[i] = "^(" f[3] ")$" } }
+    { k = $1; sub(/^[^ ]* /, ""); v[k] = $0 }
+    END {
+      for (i = 1; i <= n; i++) {
+        x = key[i] in v ? v[key[i]] : "-"
+        if (name[i] == "language" && x != "-") {
+          gsub(/^["\047]|["\047]$/, "", x)
+          x = substr(x, 1, length(pre)) == pre && x ~ /\.yaml$/ ? substr(x, length(pre) + 1, length(x) - length(pre) - 5) : ""
+          if (x !~ re[i]) x = "other"
+        }
+        if (x !~ /^[A-Za-z0-9._-]+$/) x = "other"
+        print name[i] ":" x
+      }
+    }
+  ')
+}
+# sound's pairs "<name> <value>" written as their keys, a language as the path of its file while OpenMower has it
+sound_write() {
+  local langs lang
+  langs=$(sound_langs) || { echo "refused no_sound"; return 1; }
+  lang=$(printf '%s\n' "$1" | awk '{ for (i = 1; i < NF; i += 2) if ($i == "language") print $(i + 1) }')
+  [ -z "$lang" ] || case " $langs " in *" $lang "*) ;; *) echo "refused language"; return 1 ;; esac
+  # shellcheck disable=SC2046
+  calib_run sound write $(printf '%s\n' "$1" | awk -v list="$SOUND" -v pre="$SOUNDS/sounds_" '
+    BEGIN { n = split(list, l, "\n"); for (i = 1; i <= n; i++) { split(l[i], f, " "); key[f[1]] = f[2] } }
+    { for (i = 1; i < NF; i += 2) print key[$i], ($i == "language" ? pre $(i + 1) ".yaml" : $(i + 1)) }
+  ')
+}
+# form: status sound_values enabled:<true|false> volume:<-1 to 100> language:<code>, each as the file has it, - when it hasn't, other when apps can't take it
+# form: status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
+# form: status sound waiting|written <unix s>
+# form: status sound refused <unix s> stopped|os_host|no_sound|language|no_params|missing_ll/services|not_a_block_<path> (else another why of calib.sh, _ for its spaces)
+# form: status sound error <unix s> hold|not_docked|not_running
+# what a change (calib or sound) says: how it went, and its request while it waits for the dock
+said() { if [ "$1" = sound ]; then shift && status sound "$@"; else shift && status calib "$@"; fi; }
+waits() { if [ "$1" = sound ]; then shift && status sound_pending "$@"; else shift && status calib_pending "$@"; fi; }
+change_name() { if [ "$1" = sound ]; then echo "sound settings"; else echo calibration; fi; }
+# a change of the file: a calibration's pairs "<path> <value>" (checked against CALIB before) or back to the copy before
+# its last one, or sound's pairs "<name> <value>" (checked against SOUND). only idle in the dock with MowBite's
+# schedule held, OpenMower started again on it and seen answering, else the file as it was and OpenMower started on
+# that. not in the dock it waits for it (<kind>_pending, the newest request, tried each round for CALIB_WAIT)
+change() {
+  local out img since what
+  what=$(change_name "$1")
   # (OpenMower stopped isn't started from here, nor next to MowBite OS)
   if ! running "$OM" || os_host; then
     out=os_host
     running "$OM" || out=stopped
-    status calib_pending
-    status calib refused "$(now)" "$out"
-    log "calibration: nothing written, $([ "$out" = stopped ] && echo "OpenMower doesn't run" || echo "MowBite OS runs on the mower")"
+    waits "$1"
+    said "$1" refused "$(now)" "$out"
+    log "$what: nothing written, $([ "$out" = stopped ] && echo "OpenMower doesn't run" || echo "MowBite OS runs on the mower")"
     return 1
   fi
   # (still in the dock once the schedule is held: a start sent just before shows by then)
   if docked && img=$(image_of "$OM") && hold openmower; then
     docked || unhold
   elif docked; then
-    status calib_pending
-    status calib error "$(now)" hold
+    waits "$1"
+    said "$1" error "$(now)" hold
     return 1
   fi
   if [ -z "$held" ]; then
     # (the same request keeps waiting since it came)
-    since=$(get calib_pending)
-    [ "${since#* }" = "$1" ] && since=${since%% *} || { since=$(now) && log "calibration: waits for the mower idle in the dock"; }
-    status calib_pending "$since" "$1"
-    status calib waiting "$(now)"
+    since=$(get "$1"_pending)
+    [ "${since#* }" = "$2" ] && since=${since%% *} || { since=$(now) && log "$what: waits for the mower idle in the dock"; }
+    waits "$1" "$since" "$2"
+    said "$1" waiting "$(now)"
     return 2
   fi
-  status calib_pending
+  waits "$1"
   # shellcheck disable=SC2086
-  if [ "$1" = back ]; then out=$(calib_run back); else out=$(calib_run write $1); fi
+  if [ "$2" = back ]; then out=$(calib_run "$1" back); elif [ "$1" = sound ]; then out=$(sound_write "$2"); else out=$(calib_run write $2); fi
   case $out in
   ok* | back*) ;;
   *)
     unhold
     out=$(printf '%s\n' "$out" | sed -n 's/^refused //p' | head -n1 | tr ' ' '_')
-    status calib refused "$(now)" "${out:-no_params}"
-    log "calibration: nothing written (${out:-no mower_params.yaml found that it can write})"
-    calib_look
+    said "$1" refused "$(now)" "${out:-no_params}"
+    log "$what: nothing written (${out:-no mower_params.yaml found that it can write})"
+    "$1"_look
     return 1
     ;;
   esac
   printf '%s\n' "$out" | while read -r w a b c; do
     case $w in
-    ok) log "calibration: $a $b -> $c in mower_params.yaml" ;;
-    back) log "calibration: mower_params.yaml back to $a" ;;
+    ok) log "$what: $a $b -> $c in mower_params.yaml" ;;
+    back) log "$what: mower_params.yaml back to $a" ;;
     esac
   done
-  # (what it wrote, old and new, for apps: "<unix> <path> <old> <new> ...")
+  # (what a calibration wrote, old and new, for apps: "<unix> <path> <old> <new> ...")
   # shellcheck disable=SC2046
-  [ "$1" = back ] || status calib_last "$(now)" $(printf '%s\n' "$out" | awk '$1 == "ok" { print $2, $3, $4 }')
+  [ "$1" != calib ] || [ "$2" = back ] || status calib_last "$(now)" $(printf '%s\n' "$out" | awk '$1 == "ok" { print $2, $3, $4 }')
   progress openmower restart
-  # (the list and the copy before as they are now, before apps see what came of it)
+  # (what apps see of the file as it is now, before they see what came of it)
   if docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"; then
-    calib_look
-    if [ "$1" = back ]; then status calib back "$(now)"; else status calib written "$(now)"; fi
+    "$1"_look
+    if [ "$2" = back ]; then said "$1" back "$(now)"; else said "$1" written "$(now)"; fi
   else
-    log "calibration: OpenMower didn't answer on it, back to the file before"
-    if [ "$1" = back ]; then calib_run undo; else calib_run back; fi > /dev/null
+    log "$what: OpenMower didn't answer on it, back to the file before"
+    if [ "$2" = back ]; then calib_run "$1" undo; else calib_run "$1" back; fi > /dev/null
     docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"
-    calib_look
-    status calib error "$(now)" not_running
+    "$1"_look
+    said "$1" error "$(now)" not_running
   fi
   status progress
   unhold
@@ -4098,9 +4162,10 @@ check_all() {
     alive
     check_room
     status disk_free "$(free_mb)"
-    # (what a calibration may write there, for apps)
+    # (what a calibration and the sound settings may write there, for apps)
     calib_look
     os_index
+    sound_look
     os_look
     status checked "$(now)"
     looked=$(now)
@@ -4328,6 +4393,7 @@ while :; do
     check=""
     self=""
     calib_req=""
+    sound_req=""
     nokeep=""
     switch=""
     while read -r w a b; do
@@ -4335,6 +4401,8 @@ while :; do
       check) check=1 ;;
       # (the newest one: pairs "<path> <value>" checked by the interface, or back)
       calib) calib_req="$a${b:+ $b}" ;;
+      # (the newest one: pairs "<name> <value>" checked by the interface)
+      sound) sound_req="$a${b:+ $b}" ;;
       # (all: itself too, first)
       now)
         parts="$parts $a"
@@ -4383,7 +4451,8 @@ while :; do
       esac
     done < "$REQ.$$"
     rm -f "$REQ.$$"
-    [ -z "$calib_req" ] || calib "$calib_req"
+    [ -z "$calib_req" ] || change calib "$calib_req"
+    [ -z "$sound_req" ] || change sound "$sound_req"
     if [ -n "$switch" ]; then
       alone os os_switch "$switch"
       tidy
@@ -4406,17 +4475,20 @@ while :; do
     fi
     status taken
   fi
-  # a calibration that waits for the dock: tried each round, given up once CALIB_WAIT is over without the dock
-  pending=$(get calib_pending)
-  if [ -n "$pending" ]; then
-    if docked; then
-      calib "${pending#* }"
+  # a calibration or sound settings waiting for the dock: tried each round, given up once CALIB_WAIT is over without the
+  # dock
+  for ch in calib sound; do
+    pending=$(get "$ch"_pending)
+    if [ -z "$pending" ]; then
+      continue
+    elif docked; then
+      change "$ch" "${pending#* }"
     elif [ $(($(now) - ${pending%% *})) -gt "$CALIB_WAIT" ]; then
-      status calib_pending
-      status calib error "$(now)" not_docked
-      log "calibration: nothing written, the mower wasn't idle in the dock in time"
+      waits "$ch"
+      said "$ch" error "$(now)" not_docked
+      log "$(change_name "$ch"): nothing written, the mower wasn't idle in the dock in time"
     fi
-  fi
+  done
   # a request that came in while it was busy: at once, before the night's run or a look, its wake-up came while
   # nothing slept (one it can't take: next round, as before)
   [ -z "$stuck" ] && asked && continue
