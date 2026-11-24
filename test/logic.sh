@@ -3,6 +3,7 @@
 # (fake/), the mower, the schedule's hold and a restart are functions that say what they were asked. the data kept
 # (pieces, rights, the newest two and the one put back, a piece that isn't there, a full disk, a helper that fails),
 # put back (checked first, kept first, nothing when it can't), what the format of the data says, going back with it,
+# a calibration and the sound settings in mower_params.yaml (each kind's copies apart, the rest of the file as it was),
 # by hand from its page, a stop halfway, what a pull by its digest leaves, the rest of a request after its own update,
 # its own update seen running and answering for 45 s or put back, and OpenMower updated without a copy (offered or not,
 # done, a download that fails and its tries, a version that doesn't run, a stop halfway, a build that fails, all of it
@@ -260,6 +261,70 @@ done
 [ "$(PATH=/fake/clock_back:$PATH sh /r/calib.sh back m.yaml | cut -d' ' -f1)" = back ] && grep -q 'ticks_per_m: 1200' /p/m.yaml ||
   bad "calib: not back to the one before the last write: $(grep ticks /p/m.yaml), $(echo /p/*)"
 rm -rf /p /fake/clock_back
+# --- the sound settings: true or false and a text, the block made, the rest of the file byte for byte ---
+mkdir -p /p
+printf '# made-up\nll:\n  board: "YardForce"\n  services:\n    gps:\n      baud_rate: 921600   # its own\nmower_logic:\n  a: 1' > /p/m.yaml
+sh /r/calib.sh sound write m.yaml enabled true volume 60 config_file /opt/x/sounds_de.yaml > /dev/null || bad "sound: not written"
+printf '# made-up\nll:\n  board: "YardForce"\n  services:\n    sound:\n      enabled: true\n      volume: 60\n      config_file: /opt/x/sounds_de.yaml\n    gps:\n      baud_rate: 921600   # its own\nmower_logic:\n  a: 1' |
+  cmp -s - /p/m.yaml || bad "sound: the block not made as it should: $(cat /p/m.yaml)"
+r=$(sh /r/calib.sh sound write m.yaml enabled false config_file /opt/x/sounds_en.yaml | head -n2 | tr '\n' '|')
+[ "$r" = "ok enabled true false|ok config_file /opt/x/sounds_de.yaml /opt/x/sounds_en.yaml|" ] || bad "sound: what it says: $r"
+printf '# made-up\nll:\n  board: "YardForce"\n  services:\n    sound:\n      enabled: false\n      volume: 60\n      config_file: /opt/x/sounds_en.yaml\n    gps:\n      baud_rate: 921600   # its own\nmower_logic:\n  a: 1' |
+  cmp -s - /p/m.yaml || bad "sound: true or false and the text not changed alone: $(cat /p/m.yaml)"
+[ "$(sh /r/calib.sh sound read m.yaml enabled volume config_file language | head -n3 | tr '\n' '|')" = "enabled false|volume 60|config_file /opt/x/sounds_en.yaml|" ] ||
+  bad "sound: not read: $(sh /r/calib.sh sound read m.yaml enabled volume config_file)"
+# (a block there: the key made in it, with its indent; capitals and quotes there taken)
+printf 'll:\n    services:\n        sound:\n            enabled: True\n            config_file: "/opt/a.yaml"  # mine\n' > /p/n.yaml
+sh /r/calib.sh sound write n.yaml volume -1 enabled false config_file /opt/b.yaml > /dev/null &&
+  printf 'll:\n    services:\n        sound:\n            volume: -1\n            enabled: false\n            config_file: /opt/b.yaml  # mine\n' | cmp -s - /p/n.yaml ||
+  bad "sound: not into the block there: $(cat /p/n.yaml)"
+# refused, the file as it was and no copy: a path, a value it doesn't take, another kind, a block it can't write into
+printf 'll:\n  services:\n    sound:\n      volume: 10\n' > /p/o.yaml
+for w in 'gps/baud_rate 1|not_a_key' '../x 1|not_a_key' 'enabled yes|not_a_value' 'enabled True|not_a_value' 'config_file a:b|not_a_value' \
+  'config_file a#b|not_a_value' 'volume true|not_a_bool_now'; do
+  # shellcheck disable=SC2086
+  r=$(sh /r/calib.sh sound write o.yaml ${w%|*})
+  [ $? = 1 ] && [ "${r%% *}" = refused ] && [ "$(echo "$r" | cut -d' ' -f2)" = "${w#*|}" ] || bad "sound: ${w%|*} not refused as ${w#*|}: $r"
+done
+for f in 'll:\n  services: {}\n|not_a_block' 'll:\n  services:\n    - a\n|not_a_block' 'll:\n  services:\n    sound: {volume: 1}\n|not_a_block' \
+  'll:\n  board: x\n|missing' 'll:\n  services:\n    sound:\n    sound:\n|twice'; do
+  # shellcheck disable=SC2059
+  printf "${f%|*}" > /p/o.yaml
+  cp /p/o.yaml /p/o.before
+  r=$(sh /r/calib.sh sound write o.yaml enabled true)
+  [ "$(echo "$r" | cut -d' ' -f2)" = "${f#*|}" ] && cmp -s /p/o.yaml /p/o.before || bad "sound: not refused as ${f#*|}: $r, $(tr '\n' ' ' < /p/o.yaml)"
+  [ "$(sh /r/calib.sh sound read o.yaml enabled | cut -d' ' -f1)" = refused ] || bad "sound: read where it can't write: $(tr '\n' ' ' < /p/o.yaml)"
+done
+set -- /p/o.yaml.mowbite*
+[ ! -e "$1" ] || bad "sound: a copy made though refused: $*"
+rm -rf /p
+# --- a calibration's copies and the sound settings' apart: neither pushes the other's out, each back to its own ---
+mkdir -p /p
+printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n' > /p/m.yaml
+for v in c:1100 s:10 c:1200 s:20 c:1300; do
+  case $v in
+  c:*) sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m "${v#c:}" > /dev/null ;;
+  s:*) sh /r/calib.sh sound write m.yaml volume "${v#s:}" > /dev/null ;;
+  esac
+done
+set -- /p/m.yaml.mowbite-[0-9]*
+c=$#
+set -- /p/m.yaml.mowbite-sound-[0-9]*
+[ "$c $#" = "2 2" ] || bad "copies: not two of each kind: $(echo /p/*)"
+[ "$(sh /r/calib.sh sound read m.yaml volume | sed -n 's/^backup .*-//p')" = "${2##*-}" ] || bad "copies: the sound's newest not its own"
+cp /p/m.yaml /p/m.now
+[ "$(sh /r/calib.sh sound back m.yaml)" = "refused changed_since" ] && cmp -s /p/m.yaml /p/m.now ||
+  bad "copies: sound back over a calibration after it: $(grep -E 'ticks|volume' /p/m.yaml | tr -d '\n')"
+sh /r/calib.sh back m.yaml > /dev/null
+[ "$(grep -cE 'ticks_per_m: 1200$|volume: 20$' /p/m.yaml)" = 2 ] || bad "copies: calibration not back to its own: $(cat /p/m.yaml)"
+sh /r/calib.sh sound write m.yaml volume 30 > /dev/null
+sh /r/calib.sh sound back m.yaml > /dev/null
+[ "$(grep -cE 'ticks_per_m: 1200$|volume: 20$' /p/m.yaml)" = 2 ] || bad "copies: sound not back to its own: $(cat /p/m.yaml)"
+sh /r/calib.sh undo m.yaml > /dev/null
+[ "$(grep -cE 'ticks_per_m: 1300$|volume: 20$' /p/m.yaml)" = 2 ] || bad "copies: the calibration's file before back not its own: $(cat /p/m.yaml)"
+sh /r/calib.sh sound undo m.yaml > /dev/null
+[ "$(grep -cE 'ticks_per_m: 1200$|volume: 30$' /p/m.yaml)" = 2 ] || bad "copies: the sound's file before back not its own: $(cat /p/m.yaml)"
+rm -rf /p
 # --- a stack's file changed: noted before it's in place, a stop in between leaves it as it was ---
 mkdir -p /cf
 printf 'VERSION="edge"\n' > /cf/.env
