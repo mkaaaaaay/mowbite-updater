@@ -12,12 +12,15 @@ answer image
 answer items
 answer kind
 answer log
+answer models
 answer name
 answer os
+answer os_model
 answer part
 answer parts
 answer picked
 answer refs
+answer release
 answer requested
 answer restarts
 answer room
@@ -38,7 +41,9 @@ compose volume /var/run/docker.sock
 env HTTP_HOST
 env MOWBITE_CONTAINER
 env MOWBITE_ORIGINS
+env MOWBITE_OS_RELEASES
 env MOWBITE_OS_REPO
+env MOWBITE_OS_SIGNERS
 env MQTT_HOST
 env MQTT_PASSWORD
 env MQTT_PORT
@@ -72,11 +77,13 @@ form status os switched <unix s> import|kept|rolled_back pull|files|import|start
 form status os_data <the folder of OpenMower's data kept before>
 form status os_deletes <the images deleted with OpenMower with drop, a tag or a short id each>
 form status os_drop <OpenMower by its digest> <its tag> <the images deleted> ...
-form status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder>
+form status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
 form status os_image <image> <its id, or -> <MB free it needs> import|kept
+form status os_models <the keys of models.txt that fit this mower, commas, or ->
 form status os_ran <container>:<its restart policy>:running|stopped ...
+form status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 form status os_safety check_failed
-form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room <MB needed> <MB there>
+form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
 form status switch_os openmower export|stop|om|data|start [map|old [lost]]
@@ -114,6 +121,7 @@ setting at
 setting days
 setting openmower
 setting os
+setting os_model
 setting picked
 status <part>
 status <part>_at
@@ -177,7 +185,9 @@ status os_deletes
 status os_drop
 status os_env
 status os_image
+status os_models
 status os_ran
+status os_release
 status os_safety
 status os_stack
 status os_switch

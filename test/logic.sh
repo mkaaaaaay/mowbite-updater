@@ -1438,7 +1438,8 @@ os_fresh() {
   echo 1 > /fake/os_fw
   echo 5000 > /fake/free
   echo 0 > /fake/up
-  echo "os t1" > "$CONF"
+  echo "os_model nx60i" > "$CONF"
+  status os_release os-0123456789ab r/os:t1 nx60i
   status parts openmower:om:openmower planner:pl:build mowbite:mb:image
   check_room
   : > /fake/calls
@@ -1485,6 +1486,9 @@ layers() { printf 'aaaaaaaaaaaa 241172480\n'; }
 base_of() { [ "$1" = pl ] && echo r/om:edge; }
 want_of() { echo "$C1 v1.0.0 release"; }
 calib_run() { [ "$1" = read ] && cat /fake/datum; }
+# (the release found at the last look as os_fresh says, its model nx60i fits)
+os_index() { :; }
+os_models_look() { mkdir -p "$OS_MODELS" && echo "nx60i nx60i svg" > "$OS_MODELS/fit" && status os_models nx60i; }
 os_kept() { [ -e /fake/os_kept ]; }
 os_info() { [ ! -e /fake/no_info ]; }
 os_rpc() { [ "$1" = setup.get ] && cat /fake/os_setup 2> /dev/null; }
@@ -1622,9 +1626,17 @@ last() { grep -n -- "$1" /fake/calls | tail -n1 | cut -d: -f1; }
 
 # offered: the image here, from its registry next to OpenMower, with OpenMower deleted first, and not
 os_fresh
+status os_release
+os_look
+[ -z "$(get os_switch)" ] || bad "os: offered without its release: $(get os_switch)"
+os_fresh
 rm "$CONF"
 os_look
-[ -z "$(get os_switch)" ] || bad "os: offered without its image set: $(get os_switch)"
+[ "$(get os_switch)" = "no model" ] || bad "os: offered without its model picked: $(get os_switch)"
+os_fresh
+echo "os_model sa650" > "$CONF"
+os_look
+[ "$(get os_switch)" = "no model" ] || bad "os: offered for a model that doesn't fit: $(get os_switch)"
 os_fresh
 os_look
 [ "$(get os_switch)" = "yes 0 keep import" ] || bad "os: not offered with its image here: $(get os_switch)"
@@ -1677,8 +1689,8 @@ printf 'MOWBITE_OS_TAG=\nTZ=Europe/Berlin\nMOWBITE_DATA_DIR=/d/old\nMOWBITE_JOUR
 printf 'MOWBITE_OS_TAG=t0\r\nTZ=Europe/Paris\r\nMOWBITE_DATA_DIR=/d/mine\r\nMOWBITE_JOURNAL_DIR=/d/journal\r\nEXTRA=1\r\nMOWBITE_IMPORT_ROS=/x\r\n' > /stacks/mowbite-os/.env
 sed -i 's|^MOWBITE_JOURNAL_DIR=.*|MOWBITE_JOURNAL_DIR=/d/j2|' /fake/osimg/env.example
 status os_stack mbt-os
-os_files r/os:t1 /tmp/os.env "53.1 9.2 0 /vol/ros /vol/params"
-[ "$(sort /tmp/os.env/.env | tr '\n' ' ')" = "EXTRA=1 MOWBITE_DATA_DIR=/d/mine MOWBITE_DATUM_HEIGHT=0 MOWBITE_DATUM_LAT=53.1 MOWBITE_DATUM_LONG=9.2 MOWBITE_IMPORT_PARAMS=/vol/params MOWBITE_IMPORT_ROS=/vol/ros MOWBITE_JOURNAL_DIR=/d/j2 MOWBITE_OS_TAG=t1 TZ=Europe/Paris " ] ||
+os_files r/os:t1@sha256:d0 /tmp/os.env "53.1 9.2 0 /vol/ros /vol/params nx60i openmower-v2"
+[ "$(sort /tmp/os.env/.env | tr '\n' ' ')" = "EXTRA=1 MOWBITE_DATA_DIR=/d/mine MOWBITE_DATUM_HEIGHT=0 MOWBITE_DATUM_LAT=53.1 MOWBITE_DATUM_LONG=9.2 MOWBITE_IMPORT_PARAMS=/vol/params MOWBITE_IMPORT_ROS=/vol/ros MOWBITE_JOURNAL_DIR=/d/j2 MOWBITE_MODEL=openmower-v2 MOWBITE_OS_TAG=t1@sha256:d0 MOWBITE_PLATFORM=nx60i TZ=Europe/Paris " ] ||
   bad "os: the .env from before not kept as it should: $(sort /tmp/os.env/.env | tr '\n' ' ')"
 (
   os_kept() { [ "$1" = /d/mine ]; }
@@ -1706,11 +1718,124 @@ cgi switch=os
 cgi switch=openmower
 [ "$(cat "$REQ")" = "switch openmower" ] || bad "os: the way back not asked for: $(cat "$REQ")"
 rm -f "$REQ"
-# the OS's image set and cleared again
+# the OS's release kept to, none or the newest again
 posted() { printf '%s' "$1" | CONTENT_LENGTH=${#1} cgi conf; }
-posted 'os t2' && [ "$(conf os "")" = t2 ] && posted 'at 04:00' && [ "$(conf os "")" = t2 ] && posted 'os none' && [ -z "$(conf os "")" ] &&
+posted 'os os-0123456789ab' && [ "$(conf os "")" = os-0123456789ab ] && posted 'at 04:00' && [ "$(conf os "")" = os-0123456789ab ] &&
+  posted 'os t2' && [ "$(conf os "")" = os-0123456789ab ] && posted 'os none' && [ "$(conf os "")" = none ] &&
   [ "$(conf at "")" = 04:00 ] || bad "cgi: conf os not set and cleared: $(tr '\n' ' ' < "$CONF")"
-echo "os t1" > "$CONF"
+# the model only one that fits, none takes it away
+status os_models nx60i,openmower-v2
+posted 'os_model openmower-v2' && [ "$(conf os_model "")" = openmower-v2 ] && posted 'os_model sa650' &&
+  [ "$(conf os_model "")" = openmower-v2 ] && posted 'os_model none' && [ -z "$(conf os_model "")" ] ||
+  bad "cgi: conf os_model not as it fits: $(tr '\n' ' ' < "$CONF")"
+echo "os_model nx60i" > "$CONF"
+# the release from the signed index: the stable one with the highest serial or the one kept to, an os's with its image in
+# OS_REPO by its digest and its platforms, nothing without a good signature. the models of it that fit this mower, a
+# picture each, for the page
+(
+  eval "$(sed -n '/^os_index() {/,/^}/p; /^os_models_look() {/,/^}/p' /r/updater.sh)"
+  wget() { for u; do :; done; cat "/fake/rel/${u#*/releases/download/}" 2> /dev/null; }
+  ssh-keygen -q -t ed25519 -N '' -f /tmp/k > /dev/null
+  printf 'mowbite namespaces="mowbite-index" %s\n' "$(cut -d' ' -f1,2 /tmp/k.pub)" > /tmp/signers
+  OS_SIGNERS=/tmp/signers
+  mkdir -p /fake/rel/index /fake/rel/os-222222222222
+  D=$(echo d | sha256sum | cut -c1-64)
+  e() { printf '  {"component": "%s", "channel": "%s", "serial": %s, "release": "%s", "platforms": [%s], "image": "%s"},\n' "$@"; }
+  {
+    echo '{'
+    echo ' "schema": 1,'
+    echo ' "bundles": ['
+    e os stable 5 os-111111111111 '"nx60i"' "r/os:a-arm64@sha256:$D"
+    e os stable 7 os-222222222222 '"nx60i", "other"' "r/os:b-arm64@sha256:$D"
+    e os preview 9 os-333333333333 '"nx60i"' "r/os:c-arm64@sha256:$D"
+    e os stable 8 os-444444444444 '"nx60i"' "x/os:d-arm64@sha256:$D"
+    e os stable 8 os-555555555555 '"nx60i"' 'r/os:e-arm64'
+    e app stable 10 app-666666666666 '"nx60i"' "r/os:f-arm64@sha256:$D"
+    echo '  {"component": "os", "channel": "stable", "serial": 9, "release": "os-777777777777", "image": "r/os:g@sha256:'"$D"'"}'
+    echo ' ]'
+    echo '}'
+  } > /fake/rel/index/index.json
+  ssh-keygen -Y sign -q -f /tmp/k -n mowbite-index /fake/rel/index/index.json
+  : > "$CONF"
+  os_index
+  [ "$(get os_release)" = "os-222222222222 r/os:b-arm64@sha256:$D nx60i,other" ] || bad "os: not the newest stable release: $(get os_release)"
+  echo "os os-333333333333" > "$CONF"
+  os_index
+  [ "$(get os_release | cut -d' ' -f1)" = os-333333333333 ] || bad "os: not the release kept to: $(get os_release)"
+  echo "os t1" > "$CONF"
+  os_index
+  [ "$(get os_release | cut -d' ' -f1)" = os-222222222222 ] || bad "os: a tag from before not taken as the newest: $(get os_release)"
+  echo "os none" > "$CONF"
+  os_index
+  [ -z "$(get os_release)" ] || bad "os: a release with os none: $(get os_release)"
+  : > "$CONF"
+  sed -i 's/"serial": 5,/"serial": 50,/' /fake/rel/index/index.json
+  os_index
+  [ -z "$(get os_release)" ] || bad "os: a release from an index changed after its signature: $(get os_release)"
+  ssh-keygen -q -t ed25519 -N '' -f /tmp/k2 > /dev/null
+  rm /fake/rel/index/index.json.sig
+  ssh-keygen -Y sign -q -f /tmp/k2 -n mowbite-index /fake/rel/index/index.json
+  os_index
+  [ -z "$(get os_release)" ] || bad "os: a release from an index signed by another key: $(get os_release)"
+
+  status os_release "os-222222222222 r/os:b-arm64@sha256:$D nx60i,other"
+  om_env() { echo /tmp/om.env; }
+  printf 'export HARDWARE_PLATFORM="2"\r\nESC_TYPE=xesc_mini # the one it has\nMOWER=YardForceSA650\n' > /tmp/om.env
+  calib_run() { [ "$1" = read ] && printf 'll/board "YardForce"\nbackup x\n'; }
+  r=/fake/rel/os-222222222222
+  cat > $r/models.txt << 'TXT'
+# models
+nx60i platform=nx60i confirm=owner HARDWARE_PLATFORM=2 ESC_TYPE=xesc_2040,xesc_mini ll/board=YardForce
+openmower-v2 platform=nx60i confirm=owner HARDWARE_PLATFORM=2
+sa650 platform=nx60i confirm=owner MOWER=YardForceSA500
+alone platform=nx60i HARDWARE_PLATFORM=2
+tron platform=tron confirm=owner HARDWARE_PLATFORM=2
+low platform=nx60i confirm=owner hardware=2
+nothing platform=nx60i confirm=owner HARDWARE_PLATFORM=2
+badsum platform=nx60i confirm=owner HARDWARE_PLATFORM=2
+nx60i platform=nx60i confirm=owner
+TXT
+  printf '<svg/>' > $r/nx60i.svg
+  printf 'png' > $r/openmower-v2.png
+  printf 'x' > $r/badsum.svg
+  for k in sa650 alone tron low; do cp $r/nx60i.svg $r/$k.svg; done
+  j() { printf '"%s": {"name": {"en": "%s"}, "image": {"type": "%s", "sha256": "%s", "bytes": %s}}' "$1" "$1" "$2" "$(sha256sum < "$r/$3" | cut -c1-64)" "$(wc -c < "$r/$3")"; }
+  {
+    echo '{'
+    echo "$(j nx60i image/svg+xml nx60i.svg),"
+    echo "$(j openmower-v2 image/png openmower-v2.png),"
+    for k in sa650 alone tron low; do echo "$(j $k image/svg+xml $k.svg),"; done
+    j badsum image/svg+xml nx60i.svg && echo
+    echo '}'
+  } > $r/models.json
+  os_models_look
+  [ "$(get os_models)" = nx60i,openmower-v2 ] && [ "$(os_fit openmower-v2)" = nx60i ] && ! os_fit sa650 > /dev/null ||
+    bad "os: not the models that fit: $(get os_models), $(tr '\n' ' ' < "$OS_MODELS/fit")"
+  # (the page: their entries as they are, a picture by its type and nothing it runs)
+  out=$(REQUEST_METHOD=GET QUERY_STRING=models sh /fake/cgi 2> /dev/null | tr -d '\r')
+  [ "$out" = "$(printf 'Content-Type: application/json\nCache-Control: no-store\n\n{"release":"os-222222222222","models":{%s,%s}}' "$(j nx60i image/svg+xml nx60i.svg)" "$(j openmower-v2 image/png openmower-v2.png)")" ] ||
+    bad "cgi: models not as they fit: $out"
+  out=$(REQUEST_METHOD=GET QUERY_STRING=models=nx60i sh /fake/cgi 2> /dev/null | tr -d '\r')
+  printf '%s' "$out" | grep -qx 'Content-Type: image/svg+xml' && printf '%s' "$out" | grep -q "^Content-Security-Policy: default-src 'none'.*sandbox" &&
+    [ "$(printf '%s' "$out" | tail -n1)" = '<svg/>' ] || bad "cgi: a model's picture: $out"
+  out=$(REQUEST_METHOD=GET QUERY_STRING=models=sa650 sh /fake/cgi 2> /dev/null | tr -d '\r' | tail -n1)
+  [ "$out" = bad ] || bad "cgi: the picture of a model that doesn't fit: $out"
+  # (too big: models.txt, a picture)
+  rm -rf "$OS_MODELS"
+  OS_MAX_TXT=100
+  os_models_look
+  OS_MAX_TXT=16384
+  [ "$(get os_models)" = - ] || bad "os: models from a models.txt too big: $(get os_models)"
+  rm -rf "$OS_MODELS"
+  OS_MAX_PIC=5
+  os_models_look
+  [ "$(get os_models)" = openmower-v2 ] || bad "os: a picture too big taken: $(get os_models)"
+  status os_release
+  os_models_look
+  [ -z "$(get os_models)" ] && [ ! -e "$OS_MODELS" ] || bad "os: models without a release: $(get os_models)"
+  exit "$fails"
+) || fails=$?
+rm -rf /fake/rel /tmp/k* /tmp/signers /tmp/om.env
 # only from the home network: asked under another name (dns rebinding) nothing
 asked() { rm -f "$REQ" && HTTP_HOST=$1 MOWBITE_ORIGINS=${2:-} cgi check && [ -s "$REQ" ]; }
 for h in evil.example.com evil.example.com:8083 8.8.8.8 '[2001:db8::1]:8083' 'a b' 192.168.1.5.example.com openmower.; do
@@ -1734,7 +1859,8 @@ running mowbite-os && running mowbite-mosquitto && [ "$(get os_stack)" = mbt-os 
 called 'os_compose.* up .*--force-recreate' || bad "os: its containers not made anew, an old halt would count"
 [ "$(first '^pull r/os:t1')" -lt "$(first '^stop')" ] && [ "$(last '^stop om$')" -lt "$(first '^stop omq')" ] && [ "$(first '^stop omq')" -lt "$(first 'os_compose.* up ')" ] ||
   bad "os: not in its order: $(grep '^pull\|^stop\|up -d' /fake/calls | tr '\n' '|')"
-grep -qx 'MOWBITE_OS_TAG=t1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_DATUM_LAT=53.1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_DATUM_LONG=9.2' /stacks/mowbite-os/.env &&
+grep -qx 'MOWBITE_OS_TAG=t1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_PLATFORM=nx60i' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_MODEL=nx60i' /stacks/mowbite-os/.env &&
+  grep -qx 'MOWBITE_DATUM_LAT=53.1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_DATUM_LONG=9.2' /stacks/mowbite-os/.env &&
   grep -qx 'MOWBITE_DATUM_HEIGHT=0' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_IMPORT_ROS=/vol/ros' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_IMPORT_PARAMS=/vol/params' /stacks/mowbite-os/.env &&
   grep -qx 'MOWBITE_DATA_DIR=/d/os' /stacks/mowbite-os/.env && [ -s /stacks/mowbite-os/compose.yaml ] && [ -d /stacks/mowbite-os/export ] ||
   bad "os: its stack's files: $(tr '\n' ' ' < /stacks/mowbite-os/.env)"

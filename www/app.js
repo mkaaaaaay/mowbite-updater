@@ -288,6 +288,8 @@ const DE = {
   "OpenMower doesn't run right now": 'OpenMower läuft gerade nicht',
   "OpenMower's update without a copy isn't finished yet": 'das Update von OpenMower ohne Kopie ist noch nicht fertig',
   'something else has to be finished first (an update, data put back or a calibration)': 'erst muss etwas anderes fertig werden (ein Update, zurückgespielte Daten oder eine Kalibrierung)',
+  "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite":
+    'MowBite OS hat noch nichts für diesen Mäher, oder sein Modell ist in MowBite nicht gewählt',
   "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone":
     'auf dem Mäher ist schon ein MowBite OS, das nicht der Updater eingerichtet hat, das lässt er in Ruhe',
   "there's no room for both, and OpenMower's version couldn't be downloaded again for the way back":
@@ -1384,6 +1386,7 @@ const OS_NOT = {
   pending: 'something else has to be finished first (an update, data put back or a calibration)',
   stack: "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone",
   prev: "there's no room for both, and OpenMower's version couldn't be downloaded again for the way back",
+  model: "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite",
 };
 // why MowBite OS was given up and OpenMower runs again (os "rolled_back <why>")
 const OS_WHY = {

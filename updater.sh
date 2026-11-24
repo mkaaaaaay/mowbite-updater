@@ -2296,7 +2296,7 @@ nokeep_missing() {
 
 # --- MowBite OS instead of OpenMower ---
 
-# MowBite OS in OpenMower's place, on a tap on its card, offered once its image is set (conf os: a tag of OS_REPO).
+# MowBite OS in OpenMower's place, on a tap on its card, offered with a release for a model the owner picked (os_index).
 # OpenMower's data kept, its containers stopped with MowBite's (the OS brings its own app), its image and what's built
 # on it deleted first only when the OS has no room next to it, then the OS's stack made from the files in its image with
 # OpenMower's map and mower_params.yaml for its import, and seen running, else OpenMower as it was. back the same way:
@@ -2317,11 +2317,128 @@ OS_BATTERY=50
 OM_FW_MAJOR=1
 OS_FW_LABEL=mowbite.xcore.firmware.major
 
-os_ref() {
-  local v
-  v=$(conf os "")
-  valid "$v" "$TAG" && echo "$OS_REPO:$v"
+# the OS's releases: each one's files at releases/download/<its name>/ there
+OS_RELEASES=${MOWBITE_OS_RELEASES:-https://github.com/mkaaaaaay/mowbite-releases}
+# (bytes at most: models.txt, models.json, a picture, the pictures together)
+OS_MAX_TXT=16384 OS_MAX_JSON=65536 OS_MAX_PIC=262144 OS_MAX_PICS=1048576
+
+# the keys the index of the OS's releases is signed with
+OS_SIGNERS=${MOWBITE_OS_SIGNERS:-/os.allowed_signers}
+
+# form: status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
+# the OS's release offered, from the index of the releases (index.json, signed for mowbite-index, a bundle a line): the
+# one the os line names, else the stable one with the highest serial. only the os's with an image in OS_REPO by its
+# digest and its platforms. none with os none, or when the index can't be had, read or trusted
+os_index() {
+  local d="$STATE/os.index" pin r=
+  pin=$(conf os "")
+  case $pin in none | os-*) ;; *) pin= ;; esac
+  if [ "$pin" != none ] && mkdir -p "$d" && os_get index index.json "$d/index.json" 262144 &&
+    os_get index index.json.sig "$d/index.json.sig" 4096 &&
+    ssh-keygen -Y verify -f "$OS_SIGNERS" -I mowbite -n mowbite-index -s "$d/index.json.sig" < "$d/index.json" > /dev/null 2>&1; then
+    r=$(awk -v pin="$pin" -v repo="$OS_REPO:" '
+      function str(k, m) {
+        if (!match($0, "\"" k "\": *\"[^\"]*\"")) return ""
+        m = substr($0, RSTART, RLENGTH)
+        sub(/^"[^"]*": *"/, "", m)
+        return substr(m, 1, length(m) - 1)
+      }
+      /^ *\{"component": *"os"/ && match($0, /"platforms": *\[[^]]*\]/) {
+        pl = substr($0, RSTART, RLENGTH)
+        sub(/^[^[]*\[/, "", pl)
+        sub(/\]$/, "", pl)
+        gsub(/[" ]/, "", pl)
+        rel = str("release")
+        img = str("image")
+        ser = match($0, /"serial": *[0-9]+/) ? substr($0, RSTART, RLENGTH) : ""
+        sub(/^[^:]*: */, "", ser)
+        if (rel !~ /^os-[0-9a-f]+$/ || length(rel) != 15 || ser == "" || pl !~ /^[a-z0-9-]+(,[a-z0-9-]+)*$/) next
+        if (index(img, repo) != 1 || substr(img, length(repo) + 1) !~ /^[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]+$/) next
+        if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) { best = ser + 0; out = rel " " img " " pl }
+      }
+      END { if (out != "") print out }' "$d/index.json")
+  fi
+  # shellcheck disable=SC2086
+  status os_release $r
 }
+# the image of the OS's release offered
+os_ref() { get os_release | cut -d' ' -f2 | grep .; }
+# file $2 of the OS's release $1 into $3, $4 bytes at most
+os_get() {
+  wget -q -T 15 -O - "$OS_RELEASES/releases/download/$1/$2" 2> /dev/null | head -c $(($4 + 1)) > "$3" && [ -s "$3" ] &&
+    [ "$(wc -c < "$3")" -le "$4" ]
+}
+# this mower's value of each field models.txt $1 names, "<field> <value>": OpenMower's .env keys (HARDWARE_PLATFORM)
+# the way compose reads them, mower_params.yaml's paths with / (ll/board) the way calib.sh reads them
+os_facts() {
+  local k
+  # shellcheck disable=SC2046
+  set -- $(awk '!/^#/ { for (i = 2; i <= NF; i++) { sub(/=.*/, "", $i); print $i } }' "$1" | sort -u)
+  for k in "$@"; do
+    valid "$k" '[A-Z][A-Z0-9_]{0,63}' && echo "$k $(om_env_val "$k")"
+  done
+  # shellcheck disable=SC2046
+  set -- $(printf '%s\n' "$@" | grep -E '^[a-z0-9_]+(/[a-z0-9_]+)+$')
+  [ $# -eq 0 ] || calib_run read "$@" | grep -E '^[a-z0-9_]+(/[a-z0-9_]+)+ ' | sed "s/ [\"']\(.*\)[\"']\$/ \1/"
+}
+# form: status os_models <the keys of models.txt that fit this mower, commas, or ->
+# the models of the OS's release that fit this mower, each with its picture there and checked, into OS_MODELS (fit:
+# "<key> <platform> <png|svg>" a line). a line of models.txt fits when each of its fields has this mower's value (one of
+# its values, commas), platform= is one of the release's and confirm=owner: one it can't read doesn't fit
+os_models_look() {
+  local d="$OS_MODELS" k p l t sum bytes ext all=0
+  # shellcheck disable=SC2046
+  set -- $(get os_release)
+  if [ -z "${1:-}" ]; then
+    rm -rf "$d"
+    status os_models
+    return 1
+  fi
+  if [ "$(cat "$d/release" 2> /dev/null)" != "$1" ]; then
+    rm -rf "$d" && mkdir -p "$d" || return 1
+    if ! os_get "$1" models.txt "$d/models.txt" $OS_MAX_TXT || ! os_get "$1" models.json "$d/models.json" $OS_MAX_JSON; then
+      status os_models -
+      return 1
+    fi
+    echo "$1" > "$d/release"
+  fi
+  os_facts "$d/models.txt" > "$d/facts"
+  awk -v plat=",$3," '
+    FILENAME == ARGV[1] { v[$1] = substr($0, length($1) + 2); next }
+    /^#/ || NF == 0 || $1 !~ /^[a-z0-9-]+$/ || length($1) > 32 || seen[$1]++ { next }
+    {
+      ok = 1; p = ""; c = ""
+      for (i = 2; i <= NF && ok; i++) {
+        k = $i
+        sub(/=.*/, "", k)
+        w = substr($i, length(k) + 2)
+        if (k == $i || w !~ /^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$/) ok = 0
+        else if (k == "platform") { ok = p == "" && w ~ /^[a-z0-9-]+$/ && index(plat, "," w ","); p = w }
+        else if (k == "confirm") { ok = w == "owner"; c = w }
+        else ok = (k in v) && v[k] != "" && index("," w ",", "," v[k] ",")
+      }
+      if (ok && p != "" && c == "owner") print $1, p
+    }' "$d/facts" "$d/models.txt" > "$d/fits"
+  while read -r k p; do
+    l=$(grep -m1 "^\"$k\": *{.*}[[:space:]]*,\{0,1\}[[:space:]]*\$" "$d/models.json") || continue
+    t=$(printf '%s' "$l" | sed -nE 's/.*"type": *"(image\/png|image\/svg\+xml)".*/\1/p')
+    sum=$(printf '%s' "$l" | sed -nE 's/.*"sha256": *"([0-9a-f]{64})".*/\1/p')
+    bytes=$(printf '%s' "$l" | sed -nE 's/.*"bytes": *([0-9]{1,7}) *[,}].*/\1/p')
+    case $t in image/png) ext=png ;; image/svg+xml) ext=svg ;; *) continue ;; esac
+    [ -n "$sum" ] && [ -n "$bytes" ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le $OS_MAX_PIC ] && [ $((all + bytes)) -le $OS_MAX_PICS ] || continue
+    if [ "$({ sha256sum < "$d/$k.$ext"; } 2> /dev/null | cut -d' ' -f1)" != "$sum" ]; then
+      os_get "$(cat "$d/release")" "$k.$ext" "$d/$k.$ext" "$bytes" && [ "$(sha256sum < "$d/$k.$ext" | cut -d' ' -f1)" = "$sum" ] || {
+        rm -f "$d/$k.$ext"
+        continue
+      }
+    fi
+    all=$((all + bytes))
+    echo "$k $p $ext"
+  done < "$d/fits" > "$d/fit"
+  status os_models "$(cut -d' ' -f1 "$d/fit" | tr '\n' ',' | sed 's/,$//' | grep . || echo -)"
+}
+# the platform of model $1 when it fits
+os_fit() { [ -n "$1" ] && awk -v k="$1" '$1 == k { print $2; f = 1 } END { exit !f }' "$OS_MODELS/fit" 2> /dev/null; }
 os_dir() { echo "$(stacks_root)/$OS_STACK"; }
 # OpenMower's battery at OS_BATTERY or more (its robot_state says 0 to 1)
 os_charged() {
@@ -2382,10 +2499,10 @@ os_files() {
       [ -s "$dir/${f#*:}" ] || return 1
   done
   # shellcheck disable=SC2086
-  set -- "${img##*:}" $3
+  set -- "${img#"$OS_REPO":}" $3
   # (what was changed by hand in the stack's .env from before stays: a line that differs from the env.example it came
   # from, not one of the updater's own)
-  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS)=' '
+  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS|MOWBITE_PLATFORM|MOWBITE_MODEL)=' '
       function key(l) { sub(/=.*/, "", l); return l }
       BEGIN {
         while ((getline l < was) > 0) { sub(/\r$/, "", l); ex[l] = 1 }
@@ -2396,7 +2513,7 @@ os_files() {
       /^[A-Za-z_][A-Za-z0-9_]*=/ && (key($0) in set) { print set[key($0)]; delete set[key($0)]; next }
       { print }
       END { for (k in set) print set[k] }' "$dir/env.example"
-    printf 'MOWBITE_OS_TAG=%s\nMOWBITE_DATUM_LAT=%s\nMOWBITE_DATUM_LONG=%s\nMOWBITE_DATUM_HEIGHT=%s\nMOWBITE_IMPORT_ROS=%s\nMOWBITE_IMPORT_PARAMS=%s\n' "$@"
+    printf 'MOWBITE_OS_TAG=%s\nMOWBITE_DATUM_LAT=%s\nMOWBITE_DATUM_LONG=%s\nMOWBITE_DATUM_HEIGHT=%s\nMOWBITE_IMPORT_ROS=%s\nMOWBITE_IMPORT_PARAMS=%s\nMOWBITE_PLATFORM=%s\nMOWBITE_MODEL=%s\n' "$@"
   } > "$dir/.env" || return 1
   out=$(os_compose $T_REGISTRY "$dir" config 2> /dev/null) || return 1
   printf '%s\n' "$out" | grep -q '^ *target: /export$' || return 2
@@ -2418,7 +2535,7 @@ os_kept() {
 }
 
 # form: status os_switch yes <MB downloaded> keep|drop import|kept
-# form: status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room <MB needed> <MB there>
+# form: status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 # form: status os_switch on <since, unix s>
 # form: status os_deletes <the images deleted with OpenMower with drop, a tag or a short id each>
 # whether MowBite OS can take OpenMower's place, for its card. keep: next to OpenMower's image, drop: that and what's
@@ -2431,9 +2548,13 @@ os_look() {
     os_safety
     return 1
   fi
-  ref=$(os_ref) || { status os_switch; return 1; }
+  ref=$(os_ref) || { status os_switch; status os_models; return 1; }
   os_way='' os_need=0 os_prev='' os_holders='' os_parts='' os_wants=''
   if [ "$(kind openmower)" != openmower ] || ! running "$OM"; then status os_switch no openmower; return 1; fi
+  # (the owner's pick of the models that fit, as the platform the OS starts with)
+  os_models_look
+  os_model=$(conf os_model "")
+  os_platform=$(os_fit "$os_model") || { status os_switch no model; return 1; }
   if nokeep_busy; then status os_switch no nokeep; return 1; fi
   if grep -qE '^(pending_[a-z0-9_]+|gone_[a-z0-9_]+|data_put|calib_pending|openmower_missing) ' "$STATUS" 2> /dev/null; then
     status os_switch no pending
@@ -2447,7 +2568,7 @@ os_look() {
   ros=$(os_src /data/ros) params=$(os_src /data/params)
   if [ -z "$ros" ] || [ -z "$params" ]; then status os_switch no data; return 1; fi
   x=$(os_datum) || { status os_switch no datum; return 1; }
-  os_env_now="$x $ros $params"
+  os_env_now="$x $ros $params $os_platform $os_model"
   if id_of "$ref" > /dev/null; then
     mb=0
     os_files "$ref" "$STATE/os.look" "$os_env_now"
@@ -2516,7 +2637,7 @@ os_switch() {
 # form: status switch_os openmower export|stop|om|data|start [map|old [lost]]
 # form: status os_ran <container>:<its restart policy>:running|stopped ...
 # form: status os_image <image> <its id, or -> <MB free it needs> import|kept
-# form: status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder>
+# form: status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
 # form: status os_drop <OpenMower by its digest> <its tag> <the images deleted> ...
 # form: status os_data <the folder of OpenMower's data kept before>
 # the way there: the offer once more, the schedule, the dock, OpenMower's data kept and what it needs noted, then on
@@ -3979,6 +4100,7 @@ check_all() {
     status disk_free "$(free_mb)"
     # (what a calibration may write there, for apps)
     calib_look
+    os_index
     os_look
     status checked "$(now)"
     looked=$(now)

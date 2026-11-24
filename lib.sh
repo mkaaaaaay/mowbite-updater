@@ -54,6 +54,8 @@ else
 fi
 CONF=$STATE/conf
 STATUS=$STATE/status
+# the OS's models that fit this mower and their pictures (os_models_look)
+OS_MODELS=$STATE/os.models
 LOG=$STATE/log
 REQ=$STATE/request
 # the data kept before updates, on the mower only (mower_params.yaml has the ntrip login)
@@ -169,9 +171,12 @@ part_ids() { get parts | tr ' ' '\n' | cut -d: -f1 | grep .; }
 # OpenMower's version as its .env says, the channel it's on when nothing else is set. read the way compose reads it:
 # VERSION=edge, "edge", 'edge', with export in front or a comment after, windows line ends
 om_env() { echo "$(label "$OM" project.working_dir)/.env"; }
+om_env_val() {
+  { tr -d '\r' < "$(om_env)"; } 2>/dev/null | sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}$1=//p" | head -n1 |
+    sed 's/[[:space:]][[:space:]]*#.*//; s/^["'\'']//; s/["'\''][[:space:]]*$//; s/[[:space:]]*$//'
+}
 om_version() {
-  v=$({ tr -d '\r' < "$(om_env)"; } 2>/dev/null | sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}VERSION=//p' | head -n1 |
-    sed 's/[[:space:]][[:space:]]*#.*//; s/^["'\'']//; s/["'\''][[:space:]]*$//; s/[[:space:]]*$//')
+  v=$(om_env_val VERSION)
   valid "$v" "$TAG" && echo "$v"
 }
 

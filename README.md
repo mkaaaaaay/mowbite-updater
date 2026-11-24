@@ -112,9 +112,11 @@ Without a check it waits for Docker's own health check, or else half a minute wi
 - **Calibration** from MowBite: the values go into `mower_params.yaml` with the mower idle in its dock (it waits up to
   30 minutes for that), then OpenMower starts again on them. Only the known values within their bounds. The file before
   is kept: "Back" puts it back the same way, and if OpenMower doesn't come up on new values the file goes back by itself.
-- **MowBite OS instead of OpenMower:** once the OS's image is set, its card offers the switch. With the mower idle in
-  its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else OpenMower
-  comes back as it was. The way back goes the same way and takes the OS's map along.
+- **MowBite OS instead of OpenMower:** its card offers the switch once MowBite OS has a stable release for your mower
+  and you picked your mower's model in MowBite (only the models that fit it). The release comes from MowBite's signed
+  list of releases, its image by its digest. With the mower idle in its dock it keeps OpenMower's data, stops its
+  containers, starts MowBite OS and waits until it runs, else OpenMower comes back as it was. The way back goes the
+  same way and takes the OS's map along.
 - **One updater per mower:** a second one on the same Docker waits until the first one is gone.
 - **OpenMowerOS 3:** there OpenMower updates with the system (`openmower update-os`). The updater leaves OpenMower alone
   and keeps the other apps up to date.
@@ -177,7 +179,10 @@ network.
 - `POST ?nokeep=openmower`: OpenMower without a copy of the version that runs, only while `status.openmower_nokeep`
   offers it (`yes ...`)
 - `POST ?switch=os`: MowBite OS in OpenMower's place, only while `status.os_switch` offers it (`yes`). `?switch=openmower`:
-  back to OpenMower, while it runs MowBite OS. The OS's image is set with the line `os <tag>` in `?conf` (`os none`: off)
+  back to OpenMower, while it runs MowBite OS. It takes the newest stable release of the OS (`status.os_release`), the
+  line `os os-<commit>` in `?conf` keeps to one, `os none`: off. The models of it that fit the mower are in
+  `status.os_models`, the one picked goes in with `os_model <key>`. `GET ?models`: their names, texts and pictures as
+  the release has them, `?models=<key>` the picture
 - `POST ?calib` with lines `<path> <value>`: a calibration into `mower_params.yaml`, only the paths and bounds in
   `status.calib_paths`. `?calib=back`: the file before the last one back. `status.calib` says how it went
 - `POST ?containers`: the containers of your stacks into the GET's `containers` (name, stack, state, since, restarts,
