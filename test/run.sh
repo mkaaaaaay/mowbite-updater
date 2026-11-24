@@ -280,6 +280,11 @@ kill -0 "$gate" 2> /dev/null || { bad "no front for the registry (port ${REG#*:}
 # OpenMower's releases on github, as their feed: none until its case writes them. and the planner's github (gh/): its
 # repository's main as on github, no releases until their case
 mkdir -p "$WORK/feed" "$GH.git/info" "$GH/releases"
+# MowBite's releases there too: their index signed with a key of this run's own
+OSR=$WORK/feed/gh/mkaaaaaay/mowbite-releases/releases/download
+mkdir -p "$OSR/index"
+ssh-keygen -q -t ed25519 -N '' -f "$WORK/os.key" > /dev/null
+printf 'mowbite namespaces="mowbite-index" %s\n' "$(cut -d' ' -f1,2 "$WORK/os.key.pub")" > "$WORK/os.signers"
 python3 "$SRC/test/github.py" "$WORK/feed" "$FEED" > /dev/null 2>&1 &
 feed=$!
 MAIN=$(timeout 60 git ls-remote https://github.com/mkaaaaaay/mowbite-updater.git refs/heads/main | cut -f1)
@@ -351,6 +356,8 @@ services:
       UPDATER_OS_WAIT: "90"
       UPDATER_OS_CALM: "8"
       MOWBITE_OS_REPO: $REG/$P-os
+      MOWBITE_OS_RELEASES: http://127.0.0.1:$FEED/gh/mkaaaaaay/mowbite-releases
+      MOWBITE_OS_SIGNERS: /os.signers
       OPENMOWER_CONTAINER: $P-om
       OM_RELEASES: http://127.0.0.1:$FEED/releases.atom
       PLANNER_GITHUB: http://127.0.0.1:$FEED/gh
@@ -361,6 +368,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - $STACKS:$STACKS
+      - $WORK/os.signers:/os.signers:ro
 EOF
 # (pull_policy: always: compose would get the new version back on the way back)
 cat > "$STACKS/app/compose.yaml" << EOF
@@ -1674,9 +1682,20 @@ printf '# made-up\nMOWBITE_OS_TAG=\nMOWBITE_DATUM_LAT=\nMOWBITE_DATUM_LONG=\nMOW
   echo 'ENTRYPOINT []'
   echo 'CMD ["/os.sh"]'
 } > "$dir/Dockerfile"
-docker build -q -t "$REG/$P-os:t1" "$dir" > /dev/null && docker push -q "$REG/$P-os:t1" > /dev/null && forget os:t1 &&
+docker build -q -t "$REG/$P-os:t1" "$dir" > /dev/null && docker push -q "$REG/$P-os:t1" > /dev/null &&
+  OSDG=$(docker inspect -f '{{index .RepoDigests 0}}' "$REG/$P-os:t1" | sed 's/.*@//') && forget os:t1 &&
   docker tag eclipse-mosquitto:2 "$REG/$P-mosquitto:os" && docker push -q "$REG/$P-mosquitto:os" > /dev/null && forget mosquitto:os ||
   bad "the OS's test image doesn't build"
+# its release in the index, the model that fits this mower with its picture
+OSREL=os-0123456789ab
+mkdir -p "$OSR/$OSREL"
+printf '{\n "schema": 1,\n "bundles": [\n  {"component": "os", "channel": "stable", "serial": 1, "release": "%s", "platforms": ["nx60i"], "image": "%s"}\n ]\n}\n' \
+  "$OSREL" "$REG/$P-os:t1@$OSDG" > "$OSR/index/index.json"
+ssh-keygen -Y sign -q -f "$WORK/os.key" -n mowbite-index "$OSR/index/index.json"
+echo 'nx60i platform=nx60i confirm=owner OM_PLANNER=external ll/board=YardForce' > "$OSR/$OSREL/models.txt"
+printf '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$OSR/$OSREL/nx60i.svg"
+printf '{\n"nx60i": {"name": {"en": "YardForce NX60i"}, "image": {"type": "image/svg+xml", "sha256": "%s", "bytes": %s}}\n}\n' \
+  "$(sha256sum < "$OSR/$OSREL/nx60i.svg" | cut -c1-64)" "$(wc -c < "$OSR/$OSREL/nx60i.svg")" > "$OSR/$OSREL/models.json"
 om_ran=$(docker inspect -f '{{.Image}}' "$P-om")
 map_perm=$(perm "$WORK/ros/map.json")
 # OpenMower's containers, whether they run and their restart policies; the offer looked at from now
@@ -1689,7 +1708,12 @@ look_os() {
 }
 was=$(om_boxes)
 mower docked
-post conf "os t1" > /dev/null
+look_os "startswith('no model')" && [ "$(val "s.get('os_models')")" = nx60i ] &&
+  [ "$(val "s.get('os_release', '').split(' ')[0]")" = "$OSREL" ] && curl -s -m 10 "$API?models" | grep -qF '"YardForce NX60i"' &&
+  [ "$(curl -s -m 10 "$API?models=nx60i")" = "$(cat "$OSR/$OSREL/nx60i.svg")" ] &&
+  ok "its release from the signed index, the model that fits with its picture, not offered before it's picked" ||
+  bad "the models: $(val "s.get('os_release')") $(val "s.get('os_models')") $(val "s.get('os_switch')")"
+post conf "os_model nx60i" > /dev/null
 look_os "startswith('no datum')" && ok "not offered without the datum of its map" ||
   bad "without the datum: $(val "s.get('os_switch')")"
 sed -i '/^    gps:$/a\      datum_lat: 52.1\n      datum_long: 9.7\n      datum_height: 60.5' "$WORK/params/mower_params.yaml"
@@ -1724,7 +1748,8 @@ until_true "s.get('os', '').startswith('switched') and s.get('os', '').endswith(
   [ "$(om_boxes | cut -d: -f2- | sort -u)" = false:no ] &&
   ok "OpenMower, its broker, MowBite and the planner stopped, restart policies no" || bad "on the OS: $(os_boxes), $(om_boxes | tr '\n' ' ')"
 [ "$(stat -c %u:%g "$STACKS/mowbite-os/compose.yaml" "$STACKS/mowbite-os/.env" "$STACKS/mowbite-os/export" | sort -u)" = "$(stat -c %u:%g "$STACKS")" ] &&
-  grep -qx 'MOWBITE_OS_TAG=t1' "$STACKS/mowbite-os/.env" && grep -qx "MOWBITE_IMPORT_ROS=$WORK/ros" "$STACKS/mowbite-os/.env" &&
+  grep -qx "MOWBITE_OS_TAG=t1@$OSDG" "$STACKS/mowbite-os/.env" && grep -qx 'MOWBITE_PLATFORM=nx60i' "$STACKS/mowbite-os/.env" &&
+  grep -qx "MOWBITE_IMPORT_ROS=$WORK/ros" "$STACKS/mowbite-os/.env" &&
   ok "its stack next to the others, with their owner" || bad "its stack: $(stat -c "%n %u:%g" "$STACKS/mowbite-os"/* "$STACKS/mowbite-os/.env" | tr "\n" " ")"
 [ "$(head -n1 "$WORK/osdata/imported" 2> /dev/null)" = "52.1 9.7 60.5" ] && grep -qx map.json "$WORK/osdata/imported" &&
   grep -qx mower_params.yaml "$WORK/osdata/imported" && ok "it got the datum, OpenMower's map and mower_params.yaml" ||
