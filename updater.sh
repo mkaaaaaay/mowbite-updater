@@ -2427,7 +2427,7 @@ os_models_look() {
     case $t in image/png) ext=png ;; image/svg+xml) ext=svg ;; *) continue ;; esac
     [ -n "$sum" ] && [ -n "$bytes" ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le $OS_MAX_PIC ] && [ $((all + bytes)) -le $OS_MAX_PICS ] || continue
     if [ "$({ sha256sum < "$d/$k.$ext"; } 2> /dev/null | cut -d' ' -f1)" != "$sum" ]; then
-      os_get "$(cat "$d/release")" "$k.$ext" "$d/$k.$ext" "$bytes" && [ "$(sha256sum < "$d/$k.$ext" | cut -d' ' -f1)" = "$sum" ] || {
+      os_get "$1" "$k.$ext" "$d/$k.$ext" "$bytes" && [ "$(sha256sum < "$d/$k.$ext" | cut -d' ' -f1)" = "$sum" ] || {
         rm -f "$d/$k.$ext"
         continue
       }
@@ -3207,7 +3207,7 @@ calib_run() {
   what=$1
   shift
   w=$(calib_where) || return 1
-  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh ${s:+"$s"} "$what" "${w#*|}" "$@" 2>&1
+  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh ${s:+sound "$SOUND_BLOCK"} "$what" "${w#*|}" "$@" 2>&1
 }
 # for apps: calib_paths "<name>:<path>:<unit>:<min>:<max>:<value>" each, only for the paths the file has, and
 # calib_backup <unix> of the newest copy before. neither when the file can't be found or read
@@ -3230,9 +3230,10 @@ calib_look() {
 # the codes of the sounds OpenMower has (its sounds_<code>.yaml), only while it answers with its sound settings: none
 # below 1.5.0 or in its legacy mode
 sound_langs() {
-  local re
+  local key re
+  key=$(printf '%s\n' "$SOUND" | awk '$1 == "language" { print $2 }')
   re=$(printf '%s\n' "$SOUND" | awk '$1 == "language" { print $3 }')
-  timeout 20 docker exec "$OM" bash -lc ". /opt/open_mower_ros/devel/setup.bash && rosparam get /ll/services/sound/config_file > /dev/null && ls $SOUNDS" 2> /dev/null |
+  timeout 20 docker exec "$OM" bash -lc ". /opt/open_mower_ros/devel/setup.bash && rosparam get /$SOUND_BLOCK/$key > /dev/null && ls $SOUNDS" 2> /dev/null |
     sed -nE "s/^sounds_($re)\\.yaml\$/\\1/p" | sort | tr '\n' ' ' | sed 's/ $//' | grep .
 }
 # for apps, while OpenMower has its sound settings and the file takes them: sound_values "<name>:<value>" each, - when
@@ -3265,6 +3266,11 @@ sound_look() {
       }
     }
   ')
+}
+# a calibration's pairs "<path> <value>" written
+calib_write() {
+  # shellcheck disable=SC2086
+  calib_run write $1
 }
 # sound's pairs "<name> <value>" written as their keys, a language as the path of its file while OpenMower has it
 sound_write() {
@@ -3320,8 +3326,7 @@ change() {
     return 2
   fi
   waits "$1"
-  # shellcheck disable=SC2086
-  if [ "$2" = back ]; then out=$(calib_run "$1" back); elif [ "$1" = sound ]; then out=$(sound_write "$2"); else out=$(calib_run write $2); fi
+  if [ "$2" = back ]; then out=$(calib_run "$1" back); else out=$("$1"_write "$2"); fi
   case $out in
   ok* | back*) ;;
   *)

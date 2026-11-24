@@ -157,6 +157,7 @@ SOUND='enabled enabled true|false
 volume volume -1|[0-9]|[1-9][0-9]|100
 language config_file [a-z]{2,3}(_[A-Z]{2})?'
 SOUNDS=/opt/open_mower_ros/src/open_mower/params
+SOUND_BLOCK=ll/services/sound
 # lines "<name> <value>" of a request: each a name of the list, once, with a value it takes, a language only one of $1
 # (the codes offered). the pairs on one line, 1 when one isn't like that or there's none
 sound_valid() {

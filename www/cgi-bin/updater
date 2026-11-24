@@ -183,7 +183,7 @@ GET)
   # the models of the OS's release that fit this mower, their entries of models.json as they are, and a picture each:
   # only what its status lists, a picture with its type and nothing it could run
   if [ "$QUERY_STRING" = models ]; then
-    printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"release":"%s","models":{' "$(cut -d' ' -f1 "$OS_MODELS/release" 2> /dev/null | jstr)"
+    printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"release":"%s","models":{' "$(cat "$OS_MODELS/release" 2> /dev/null | jstr)"
     for k in $(get os_models | tr ',' ' '); do
       grep -m1 "^\"$k\": *{" "$OS_MODELS/models.json" 2> /dev/null | sed 's/[[:space:]]*,\{0,1\}[[:space:]]*$//'
     done | awk 'length($0) <= 4096 { printf "%s%s", s, $0; s = "," }'

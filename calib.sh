@@ -6,14 +6,15 @@
 # newest copy put back the same way, the file before it kept as .<file>.mowbite-before. undo: that one put back. read:
 # the values of the paths as the file has them. a path is its keys joined by / (ll/services/x). a value is a number,
 # true or false, or a text of letters, digits and _./- (a file's path), and only one of the same kind is changed.
-# sound: keys of the block ll/services/sound instead of paths, the ones missing made (and the block too), its own copies
-# (<file>.mowbite-sound-<unix>, .<file>.mowbite-sound-before). back refuses when a copy of the other kind is newer
-#   calib.sh [sound] write <file> <path> <value> [<path> <value> ...]   "ok <path> <old, - when made> <new>" a line,
-#                                                                       then "backup <name>"
-#   calib.sh [sound] back <file>                                        "back <name>"
-#   calib.sh [sound] undo <file>                                        "undo"
-#   calib.sh [sound] read <file> <path> [<path> ...]                    "<path> <value>" for each one it has, "backup
-#                                                                       <name>" for the newest copy when there is one
+# sound <block>: keys of that block (ll/services/sound) instead of paths, the ones missing made (and the block too), its
+# own copies (<file>.mowbite-sound-<unix>, .<file>.mowbite-sound-before). back refuses when a copy of the other kind is
+# newer
+#   calib.sh [sound <block>] write <file> <path> <value> [<path> <value> ...]   "ok <path> <old, - when made> <new>" a
+#                                                                               line, then "backup <name>"
+#   calib.sh [sound <block>] back <file>                                        "back <name>"
+#   calib.sh [sound <block>] undo <file>                                        "undo"
+#   calib.sh [sound <block>] read <file> <path> [<path> ...]                    "<path> <value>" for each one it has,
+#                                                                               "backup <name>" for the newest copy
 # "refused <why>" and 1 when it can't: a file it doesn't know how to change safely is left as it is
 set -u
 cd /p 2> /dev/null || { echo "refused no_folder"; exit 1; }
@@ -21,10 +22,11 @@ block=
 mine=mowbite
 other=mowbite-sound
 if [ "${1:-}" = sound ]; then
-  block=ll/services/sound
+  block=${2:-}
+  printf '%s' "$block" | grep -Eq '^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)+$' || { echo "refused no_block"; exit 1; }
   mine=mowbite-sound
   other=mowbite
-  shift
+  shift 2
 fi
 what=${1:-}
 file=${2:-}
@@ -152,7 +154,7 @@ read)
 write)
   [ $# -ge 2 ] && [ $(($# % 2)) -eq 0 ] || { echo "refused no_values"; exit 1; }
   k=$(keys) || { echo "$k" | tail -n1; exit 1; }
-  # want: "<line> <old> <new>" for the values changed, adds: "<key> <value>" for the keys made, said: "<path> <old> <new>"
+  # want: "<line> <new>" for the values changed, adds: "<key> <value>" for the keys made, said: "<path> <old> <new>"
   want=
   adds=
   said=
@@ -169,7 +171,7 @@ write)
       line=$(printf '%s\n' "$k" | awk -v p="$p" '$2 == p { print $1, NF == 3 ? $3 : "" }')
       old=${line#* }
       [ "$(kind_of "$old" old)" = "$t" ] || { echo "refused not_a_${t}_now $1"; exit 1; }
-      want="$want ${line%% *} $old $2"
+      want="$want ${line%% *} $2"
       said="$said $1 $old $2"
     fi
     shift 2
@@ -201,7 +203,7 @@ write)
   # only the value of each line asked for, its spaces and its comment kept, and the lines made
   awk -v want="$want" -v at="$at" -v head="$head" -v ind="$ind" -v name="${block##*/}" -v adds="$adds" '
     function sp(n, s) { s = ""; while (n-- > 0) s = s " "; return s }
-    BEGIN { n = split(want, w, " "); for (i = 1; i < n; i += 3) to[w[i]] = w[i + 2]; na = split(adds, a, " ") }
+    BEGIN { n = split(want, w, " "); for (i = 1; i < n; i += 2) to[w[i]] = w[i + 1]; na = split(adds, a, " ") }
     {
       if (NR in to) {
         match($0, /^ *[A-Za-z0-9_]+: */)
@@ -228,7 +230,7 @@ write)
   fi
   # the same lines but those asked for and those made, and those with the new value
   if ! awk -v want="$want" -v at="$at" -v made="$made" '
-    BEGIN { n = split(want, w, " "); for (i = 1; i < n; i += 3) to[w[i]] = 1 }
+    BEGIN { n = split(want, w, " "); for (i = 1; i < n; i += 2) to[w[i]] = 1 }
     NR == FNR { a[FNR] = $0; na = FNR; next }
     { b[FNR] = $0; nb = FNR }
     END {
