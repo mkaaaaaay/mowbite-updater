@@ -163,7 +163,8 @@ cleanup() {
 # (ends at once), nostart (can't be started), bare (stays, nothing for a planner), mowbite (says its version $4), raise
 # and touch (MowBite that changes a file in /data and doesn't answer, raise its schema too).
 # OpenMower's with a rostopic that gives its emergency's reason from the file state/reason-<tag> and a rosparam that gives
-# xbot_monitoring's parameters from state/xbot.yaml (none with state/xbot-fail)
+# xbot_monitoring's parameters from state/xbot.yaml (none with state/xbot-fail), and its sounds de and en
+SOUNDS=/opt/open_mower_ros/src/open_mower/params
 img() {
   dir=$WORK/img/$1-$2
   mkdir -p "$dir"
@@ -192,7 +193,8 @@ EOF
       printf 'COPY --chmod=755 version /www/cgi-bin/version\nCMD ["httpd", "-f", "-p", "8080", "-h", "/www"]\n'
       ;;
     esac
-    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\n'
+    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\n' &&
+      printf 'RUN mkdir -p %s && touch %s/sounds_de.yaml %s/sounds_en.yaml\n' "$SOUNDS" "$SOUNDS" "$SOUNDS"
   } > "$dir/Dockerfile"
   docker build -q -t "$REG/$P-$1:$2" "$dir" > /dev/null && docker push -q "$REG/$P-$1:$2" > /dev/null
 }
@@ -1396,6 +1398,29 @@ until_true "s.get('calib', '').startswith('refused')" 120 && cmp -s "$PF" "$WORK
   bad "anchor: $(val "s.get('calib')")"
 cp -p "$WORK/params.orig" "$PF"
 
+say "sound settings"
+post check > /dev/null
+until_true "s.get('sound_values') == 'enabled:- volume:- language:-' and s.get('sound_languages') == 'de en'" 120 &&
+  ok "offered, none in the file yet" || bad "sound_values $(val "s.get('sound_values')"), languages $(val "s.get('sound_languages')")"
+[ "$(post sound "$(printf 'language fr\n')")" = bad ] && [ "$(post sound "$(printf 'volume 101\n')")" = bad ] &&
+  [ "$(post sound "$(printf 'enabled yes\n')")" = bad ] && ok "no language it hasn't, nothing out of bounds" ||
+  bad "took a language it hasn't or a value out of bounds"
+post calib "$(printf 'll/services/diff_drive/ticks_per_m 2030\n')" > /dev/null
+until_true "s.get('calib', '').startswith('written')" 600 || bad "the calibration before: $(val "s.get('calib')")"
+cp -p "$PF" "$WORK/params.calib"
+[ "$(post sound "$(printf 'enabled true\nvolume 50\nlanguage de\n')")" = ok ] || bad "the sound settings weren't taken"
+until_true "s.get('sound', '').startswith('written')" 600 && ok "written in the dock" || bad "sound: $(val "s.get('sound')")"
+[ "$(diff "$WORK/params.calib" "$PF" | grep -c '^[<>]')" = 4 ] && grep -A4 '^  services:$' "$PF" | tr '\n' '|' |
+  grep -qx "  services:|    sound:|      enabled: true|      volume: 50|      config_file: $SOUNDS/sounds_de.yaml|" &&
+  ok "the block made in ll/services, the rest as it was" || bad "the file: $(diff "$WORK/params.calib" "$PF" | tr '\n' ' ')"
+until_true "s.get('sound_values') == 'enabled:true volume:50 language:de'" 120 && ok "the values as the file has them now" ||
+  bad "sound_values $(val "s.get('sound_values')")"
+cp -p "$PF" "$WORK/params.sound"
+post calib=back > /dev/null
+until_true "s.get('calib', '').startswith('refused') and s.get('calib', '').endswith('changed_since')" 120 &&
+  cmp -s "$PF" "$WORK/params.sound" && ok "a calibration's back not over sounds set after it" || bad "back: $(val "s.get('calib')")"
+cp -p "$WORK/params.orig" "$PF"
+
 say "the planner's releases"
 # (commits of this repository on github: OLD and NEW two before main, NEW's updater.sh differs from main's)
 OLD=e99c27c897eb2094d46771bdb6bdf99913346d6a
@@ -1694,7 +1719,7 @@ printf '{\n "schema": 1,\n "bundles": [\n  {"component": "os", "channel": "stabl
 ssh-keygen -Y sign -q -f "$WORK/os.key" -n mowbite-index "$OSR/index/index.json"
 echo 'nx60i platform=nx60i confirm=owner OM_PLANNER=external ll/board=YardForce' > "$OSR/$OSREL/models.txt"
 printf '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$OSR/$OSREL/nx60i.svg"
-printf '{\n"nx60i": {"name": {"en": "YardForce NX60i"}, "image": {"type": "image/svg+xml", "sha256": "%s", "bytes": %s}}\n}\n' \
+printf '{\n"nx60i": {"texts": {"en": {"name": "YardForce NX60i", "text": "OpenMower on its own board", "board": "YardForce v1.2"}}, "image": {"type": "image/svg+xml", "sha256": "%s", "bytes": %s}}\n}\n' \
   "$(sha256sum < "$OSR/$OSREL/nx60i.svg" | cut -c1-64)" "$(wc -c < "$OSR/$OSREL/nx60i.svg")" > "$OSR/$OSREL/models.json"
 om_ran=$(docker inspect -f '{{.Image}}' "$P-om")
 map_perm=$(perm "$WORK/ros/map.json")
