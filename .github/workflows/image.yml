@@ -6,7 +6,7 @@ on:
     tags: ['v*']
     # (nothing that goes into the image: the readme, the license, the tests, its compose.yaml or this workflow. no new
     # image, every updater would update to the same. check.yml looks at those)
-    paths-ignore: ['README.md', 'LICENSE', '.gitignore', '.github/**', 'test/**', 'compose.yaml']
+    paths-ignore: ['README.md', 'docs/**', 'LICENSE', '.gitignore', '.github/**', 'test/**', 'compose.yaml']
   workflow_dispatch:
 
 # (a push while the one before still runs: that one stops, an older one never goes out after a newer one)

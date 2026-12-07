@@ -1,46 +1,85 @@
-# MowBite Updater
+<p align="center">
+  <img src="docs/logo.svg" alt="MowBite logo" width="96">
+</p>
 
-Keeps the apps on your OpenMower up to date: **OpenMower**, **MowBite**, the **MowBite Planner** and any other
-app you add.
+<h1 align="center">MowBite Updater</h1>
 
-It only updates while the mower is **idle in its dock**. If a new version doesn't work, it **goes back to the old one**
-by itself.
+<p align="center">
+  Keeps OpenMower, MowBite, the MowBite Planner and your other apps on the mower up to date.<br>
+  Only while the mower is idle in its dock, and with a way back if a new version doesn't work.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/status-beta-d4ac4a" alt="Status: beta">
+  <img src="https://img.shields.io/badge/Docker-Compose-5b9df0" alt="Docker Compose">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-4cbf72" alt="License: GPL-3.0"></a>
+  <a href="https://discord.gg/VpPFRx9Ce4"><img src="https://img.shields.io/badge/Discord-MowBite-5865f2?logo=discord&logoColor=white" alt="MowBite Discord"></a>
+</p>
+
+<p align="center">
+  <a href="#get-started"><b>Get started</b></a> ·
+  <a href="#how-an-update-goes"><b>How an update goes</b></a> ·
+  <a href="#add-another-app"><b>Add another app</b></a> ·
+  <a href="https://discord.gg/VpPFRx9Ce4"><b>Discord</b></a>
+</p>
+
+<p align="center">
+  <a href="https://youtu.be/nUGaw1tlYOk"><img src="docs/video.webp" width="640" alt="MowBite in 83 seconds (YouTube)"></a><br>
+  <sub>MowBite in 83 seconds, on YouTube</sub>
+</p>
+
+MowBite Updater runs as a container on an [OpenMower](https://github.com/ClemensElflein/open_mower_ros) mower, next to
+OpenMower itself. It looks for new versions of the apps there, updates them on your tap or at night and checks that the
+new version really works. If it doesn't, the version before comes back by itself.
+
+You use it on its own page on the mower or in the [MowBite app](https://github.com/mkaaaaaay/mowbite) under Settings,
+Updates. It comes with MowBite, and it also runs on its own in [Dockge](https://github.com/louislam/dockge).
+
+> [!NOTE]
+> **Beta.** MowBite Updater is at an early stage and things still change.
+
+MowBite Updater is a community project and not affiliated with OpenMower or YardForce. Questions, test reports and news:
+the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Get started](#get-started)
+- [Use it](#use-it)
+- [How an update goes](#how-an-update-goes)
+- [Add another app](#add-another-app)
+- [Good to know](#good-to-know)
+- [The MowBite project](#the-mowbite-project)
+- [License](#license)
 
 ## What it does
 
-- Shows each app's version and whether a new one is out. It looks every 6 hours, "Check for updates" looks right away.
-- Updates an app right away when you tap "Update", with the newest version even if the page doesn't show it yet. Or by
-  itself at night, if you switch that on. Out of the box, nothing updates by itself.
-- Only while the mower is idle in the dock: at night it tries again every 10 minutes, a tap while the mower is out
-  isn't done and its card says so. It stops if the mower drives off.
-- With MowBite's schedule: it holds the schedule's starts while it restarts OpenMower or the planner, and leaves
-  OpenMower as it is in the 30 minutes before the schedule starts the mower.
-- Checks that the new version really works. If not, it goes back to the old version.
-- Checks there's enough free space first and cleans up old versions afterwards.
-- Shows what it does from the moment you tap: a progress bar while it gets ready, downloads and restarts an app, and
-  while it checks for updates.
-- Keeps itself up to date too, first: "Update" on its own card or "Update all", and at night before the automatic
-  updates, also when the mower isn't in the dock (its own update doesn't touch the mower). Its newest version then
-  updates the apps. If its new version doesn't come up and answer for 45 seconds, the one before starts again.
+| | |
+| --- | --- |
+| **Updates** | OpenMower, MowBite, the MowBite Planner and any other app you add. Each card shows the version that runs and whether a new one is out. |
+| **Only at rest** | Only while the mower is idle in its dock. It stops if the mower drives off, and holds MowBite's schedule while it restarts OpenMower or the planner. |
+| **Your choice** | Your tap, or by itself at night on the days you pick. Out of the box, nothing updates by itself. |
+| **Way back** | A new version that doesn't work goes back to the one before by itself. You can also go back with a tap. |
+| **Data kept** | Before each update a copy of OpenMower's map and `mower_params.yaml` and of MowBite's settings and logs, the newest two. |
+| **Room** | Checks there's enough free space first and cleans up old versions afterwards. |
+| **Calibration and sounds** | Writes a calibration and OpenMower's sound settings from MowBite into `mower_params.yaml`, and keeps the file from before. |
+| **Itself** | Keeps itself up to date too, first. If its new version doesn't answer, the one before starts again. |
+| **MowBite OS** | **In progress:** the switch from OpenMower to [MowBite OS](https://github.com/mkaaaaaay/mowbite-os) and back. There is no release of MowBite OS for an OpenMower mower yet. |
 
-## Install
+## Get started
 
-**With MowBite:** nothing to do, it's part of MowBite's `compose.yaml`.
-
-**Without MowBite**, in Dockge on the mower (OpenMowerOS has it on port 5001):
-
-1. Tap "+ Compose" and name the stack `mowbite-updater`.
-2. Paste the content of [compose.yaml](compose.yaml).
-3. Tap "Deploy".
-
-Then open `http://<your-mower>:8083`.
+1. **Install.** With MowBite there's nothing to do, it's part of MowBite's `compose.yaml`. Without MowBite, in Dockge
+   on the mower (OpenMowerOS has it on port 5001): tap "+ Compose", name the stack `mowbite-updater`, paste the
+   content of [compose.yaml](compose.yaml) and tap "Deploy".
+2. **Open it.** On `http://<your-mower>:8083`, or in MowBite under Settings, Updates.
+3. **Update.** Tap "Update" on an app's card, or switch on "Automatically at night" for it.
 
 A stack of its own and the updater in MowBite's `compose.yaml` can't run at the same time, both are named
 `mowbite-updater`. Installing MowBite later: remove this stack first, or leave the `updater:` block out of MowBite's
 `compose.yaml`. (Its settings are in this stack's `.updater` folder, the one in MowBite's stack starts with its own.)
 
 <details>
-<summary>Or in a terminal on the mower</summary>
+<summary><b>Or in a terminal on the mower</b></summary>
 
 ```bash
 mkdir -p /opt/stacks/mowbite-updater && cd /opt/stacks/mowbite-updater
@@ -52,24 +91,64 @@ docker compose up -d
 
 ## Use it
 
-On its page `http://<your-mower>:8083`, or in MowBite under Settings, Updates:
-
-- **Update** updates that app now.
-- **Automatically at night** lets it update that app by itself, at the time and on the days you pick.
-- **Back to the version before** if something is wrong after an update (MowBite and other apps, and OpenMower as long
-  as its registry still has the version before).
-- **Data kept**: before each update it keeps a copy of OpenMower's map and `mower_params.yaml` and of MowBite's
-  settings and logs on the mower, the newest two. Tap one to put it back: it keeps what is there now first, then puts
-  the copy back and starts the app again, only with the mower idle in its dock.
-- **Make room** shows old versions and leftovers you can delete. After each update it clears leftovers without a name,
-  the unused build cache and older versions beyond the ones it keeps by itself.
-- **MowBite Updater** has a card of its own: "Update" there updates the updater itself.
+| | |
+| --- | --- |
+| **Update** | Updates that app now, with the newest version even if the page doesn't show it yet. |
+| **Automatically at night** | Lets it update that app by itself, at the time and on the days you pick. |
+| **Back to the version before** | If something is wrong after an update: MowBite and other apps, and OpenMower as long as its registry still has the version before. |
+| **Data kept** | The copies of data from before an update. Tap one to put it back: it keeps what is there now first, then puts the copy back and starts the app again, only with the mower idle in its dock. |
+| **Make room** | Shows old versions and leftovers you can delete. After each update it clears leftovers without a name, the unused build cache and older versions beyond the ones it keeps by itself. |
+| **MowBite Updater** | Its own card: "Update" there updates the updater itself. |
 
 Its page looks like MowBite, in the design picked in MowBite when you open it from there. MowBite shows this page under
 Settings, Updates, so whatever a newer updater can do shows up there without a new MowBite.
 
-An app it knows but can't reach (its stack in another folder, or not started from a compose file) is listed with the line
-that gives it the folder.
+An app it knows but can't reach (its stack in another folder, or not started from a compose file) is listed with the
+line that gives it the folder.
+
+## How an update goes
+
+![Check, update, prepare, switch, verify](docs/updates.svg)
+
+- **Check.** It looks every 6 hours, "Check for updates" looks right away. A progress bar shows what it does from the
+  moment you tap: while it gets ready, downloads and restarts an app, and while it checks for updates.
+- **Only in the dock.** A tap while the mower is out isn't done and its card says so. At night it tries again every 10
+  minutes. It stops if the mower drives off.
+- **MowBite's schedule.** It holds the schedule's starts while it restarts OpenMower or the planner, and leaves
+  OpenMower as it is in the 30 minutes before the schedule starts the mower.
+- **Itself first.** It updates itself before the apps: with "Update" on its own card or "Update all", and at night
+  before the automatic updates, also when the mower isn't in the dock (its own update doesn't touch the mower). Its
+  newest version then updates the apps. If its new version doesn't come up and answer for 45 seconds, the one before
+  starts again.
+- **Data and going back.** If a new MowBite doesn't start and had changed the format of its data, it goes back to the
+  version before with its data from before the update, and keeps the newer data. OpenMower's map and
+  `mower_params.yaml` only go back when you tap it.
+- **Stopped halfway** (power gone): at its next start it puts things back or finishes checking. Only if the power goes
+  in the few seconds it swaps itself for its new version, it may not come back: then tap "Update" on its stack in
+  Dockge.
+
+<details>
+<summary><b>OpenMower and the planner</b></summary>
+
+- **Versions:** it switches between edge, release (`latest`) and the version in its `.env` and updates only the
+  OpenMower container. The MowBite Planner needs OpenMower 1.5.0 or newer (`OM_PLANNER=external`), the page warns you
+  for an older version. With `OM_PLANNER=external` it builds the planner on the new version first (and sets
+  `OPENMOWER_VERSION` in the planner's `.env` to it), then restarts OpenMower and the planner right after it. If the
+  planner can't be built, OpenMower stays as it is. If the new version doesn't run, both go back.
+- **Without room for two versions:** its card then offers to delete the version that runs first (and what's built on
+  it, like the planner) and download the new one, only when you tap it. Until it runs the mower can't mow. If the new
+  one doesn't start, the old one comes from its registry again. A download that fails is tried again every 10 minutes,
+  6 times, and the card shows the command to do it by hand.
+- **Firmware:** a new OpenMower that keeps the motors off because the firmware is too old goes back to the version
+  before by itself, its card says so. Run `openmower update-firmware`, then tap "Try again". Before an update to
+  another version line (1.3 to 1.4) the card warns you.
+- **OpenMowerOS 3:** there OpenMower updates with the system (`openmower update-os`). The updater leaves OpenMower alone
+  and keeps the other apps up to date.
+- **Apps built from GitHub** (like the MowBite Planner): built again when GitHub has something new. The planner follows
+  its releases: stable unless you pick beta on its card, then its betas come first. A build that changes nothing
+  doesn't restart the app.
+
+</details>
 
 ## Add another app
 
@@ -83,7 +162,11 @@ Or give the app these lines in its compose file (under its service) and deploy i
       mowbite.update: "on"
 ```
 
-It then shows up on the updater's page. Optional labels:
+It then shows up on the updater's page. Without a check it waits for Docker's own health check, or else half a minute
+without a crash.
+
+<details>
+<summary><b>Optional labels</b></summary>
 
 | Label | What it does |
 | --- | --- |
@@ -93,50 +176,28 @@ It then shows up on the updater's page. Optional labels:
 | `mowbite.update.gate: none` | may update while the mower is out mowing |
 | `mowbite.update.stable: github:owner/repo` | offers "stable": the newest release of that repo, as a tag of the same image named like the release without a leading v (release v1.2.3: `:1.2.3`) |
 
-Without a check it waits for Docker's own health check, or else half a minute without a crash.
+</details>
 
 ## Good to know
 
-- **OpenMower:** it switches between edge, release (`latest`) and the version in its `.env` and updates only the
-  OpenMower container. The MowBite Planner needs OpenMower 1.5.0 or newer (`OM_PLANNER=external`), the page warns you
-  for an older version. With `OM_PLANNER=external` it builds the planner on the new version first (and sets
-  `OPENMOWER_VERSION` in the planner's `.env` to it), then restarts OpenMower and the planner right after it. If the
-  planner can't be built, OpenMower stays as it is. If the new version doesn't run, both go back.
-- **OpenMower without room for two versions:** its card then offers to delete the version that runs first (and what's
-  built on it, like the planner) and download the new one, only when you tap it. Until it runs the mower can't mow.
-  If the new one doesn't start, the old one comes from its registry again. A download that fails is tried again every
-  10 minutes, 6 times, and the card shows the command to do it by hand.
-- **OpenMower and its firmware:** a new OpenMower that keeps the motors off because the firmware is too old goes back
-  to the version before by itself, its card says so. Run `openmower update-firmware`, then tap "Try again". Before an
-  update to another version line (1.3 to 1.4) the card warns you.
 - **Calibration** from MowBite: the values go into `mower_params.yaml` with the mower idle in its dock (it waits up to
   30 minutes for that), then OpenMower starts again on them. Only the known values within their bounds. The file before
   is kept: "Back" puts it back the same way, and if OpenMower doesn't come up on new values the file goes back by itself.
 - **Sounds** (OpenMower 1.5.0 or newer, not in its legacy mode): on, volume and language from MowBite go into
   `mower_params.yaml` the same way, the language only as one of the sound files OpenMower has. Its copy of the file
   before is kept apart from the calibration's, and a calibration's "Back" isn't taken once sounds were set after it.
-- **MowBite OS instead of OpenMower:** its card offers the switch once MowBite OS has a stable release for your mower
-  and you picked your mower's model in MowBite (only the models that fit it). The release comes from MowBite's signed
-  list of releases, its image by its digest. With the mower idle in its dock it keeps OpenMower's data, stops its
-  containers, starts MowBite OS and waits until it runs, else OpenMower comes back as it was. The way back goes the
-  same way and takes the OS's map along.
+- **MowBite OS instead of OpenMower** (in progress, no release for an OpenMower mower yet): its card offers the switch
+  once MowBite OS has a stable release for your mower and you picked your mower's model in MowBite (only the models
+  that fit it). The release comes from MowBite's signed list of releases, its image by its digest. With the mower idle
+  in its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else
+  OpenMower comes back as it was. The way back goes the same way and takes the OS's map along.
 - **One updater per mower:** a second one on the same Docker waits until the first one is gone.
-- **OpenMowerOS 3:** there OpenMower updates with the system (`openmower update-os`). The updater leaves OpenMower alone
-  and keeps the other apps up to date.
-- **Apps built from GitHub** (like the MowBite Planner): built again when GitHub has something new. The planner
-  follows its releases: stable unless you pick beta on its card, then its betas come first. A build that changes
-  nothing doesn't restart the app.
 - **Your stacks folder:** it works on the stacks in `/opt/stacks` (Dockge's folder). If yours are somewhere else, change
   both sides of that line in `compose.yaml`.
 - **Docker access:** like Dockge it needs `/var/run/docker.sock`. It changes your stacks only through their compose
   files, so Dockge shows the same.
 - **Settings and log** stay in its own stack folder (`.updater`), the copies of data there too, only root can read
   them and they never leave the mower (`mower_params.yaml` has your NTRIP login).
-- **Data and going back:** if a new MowBite doesn't start and had changed the format of its data, it goes back to the
-  version before with its data from before the update, and keeps the newer data. OpenMower's map and
-  `mower_params.yaml` only go back when you tap it.
-- **Stopped halfway** (power gone): at its next start it puts things back or finishes checking. Only if the power goes
-  in the few seconds it swaps itself for its new version, it may not come back: then tap "Update" on its stack in Dockge.
 - **Tested** before every new version, which only goes out when all tests pass: `test/run.sh` runs it against a
   made-up mower on the machine's own docker (update and back, a version that doesn't start, the mower leaving the dock,
   a stop halfway, a request while it checks, picked apps, stable, OpenMower and the planner built on it, data kept and
@@ -144,7 +205,7 @@ Without a check it waits for Docker's own health check, or else half a minute wi
   itself first, a new version of itself that runs but doesn't answer).
 
 <details>
-<summary>Settings (environment)</summary>
+<summary><b>Settings (environment)</b></summary>
 
 All optional, in `compose.yaml` under `environment`:
 
@@ -160,7 +221,7 @@ MowBite's schedule is held on that broker and, while OpenMower sends to an exter
 </details>
 
 <details>
-<summary>For other apps: the interface</summary>
+<summary><b>For other apps: the interface</b></summary>
 
 The same one its page and MowBite use, on port 8083. A `POST` needs the header `Content-Type: application/json`
 (the body stays plain lines): so a web page some browser has open can't change anything directly, programs and its own
@@ -198,6 +259,27 @@ network.
 
 </details>
 
+## The MowBite project
+
+- [MowBite](https://github.com/mkaaaaaay/mowbite): the app on the mower, with live dashboard, map editor, recording
+  areas by driving, schedule and history. Also on
+  [Google Play](https://play.google.com/store/apps/details?id=io.github.mkaaaaaay.mowbite).
+- [MowBite OS](https://github.com/mkaaaaaay/mowbite-os): the software that runs the mower: positioning, mowing,
+  docking and updates.
+- [MowBite OS installer](https://github.com/mkaaaaaay/mowbite-installer): puts MowBite OS on an Airseekers Tron over
+  USB and takes it back to the vendor system.
+- [MowBite Planner](https://github.com/mkaaaaaay/mowbite-planner): the mowing planner, it keeps the whole mower away
+  from edges and obstacles, not just its middle.
+- [mowbite-releases](https://github.com/mkaaaaaay/mowbite-releases): the signed release files of MowBite OS.
+- [MowBite for Home Assistant](https://github.com/mkaaaaaay/mowbite-ha): Home Assistant integration for mowers that
+  run OpenMower or MowBite OS, with the MowBite card and map.
+- [MowBite for the Airseekers Tron](https://mowbite.com/airseekers-tron/): the web page with links to MowBite OS, the
+  installer, the releases and the Discord.
+- [MowBite Discord](https://discord.gg/VpPFRx9Ce4): questions, test reports and news.
+
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE).
+Copyright 2026 mkay
+
+[GPL-3.0](LICENSE): you may use, change and pass on MowBite Updater. What you pass on, changed or not, stays under the
+GPL-3.0 and comes with its source. MowBite Updater comes without any warranty.
