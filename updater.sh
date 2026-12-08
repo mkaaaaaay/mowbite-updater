@@ -2970,8 +2970,8 @@ os_rpc() {
   grep -F "\"$id\"" "$out" | tr -d ' \t' | head -n1
   rm -f "$out"
 }
-# system.info over its rpc says MowBite OS on the NX60i
-os_info() { os_rpc system.info | grep '"name":"mowbite-os"' | grep -q '"platform":"nx60i"'; }
+# system.info over its rpc says MowBite OS (its platform there is the driver's name, not the index's)
+os_info() { os_rpc system.info | grep -q '"name":"mowbite-os"'; }
 # the OS seen running: its container on its image, healthy (unhealthy or a halt in its health's or its own log: not),
 # system.info answering, a fresh robot_state from it, and OS_CALM seconds after the first one none of the bits that keep
 # it stopped. os_why what it didn't do

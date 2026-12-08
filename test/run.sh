@@ -1643,7 +1643,7 @@ if [ -e /state/os-halt ]; then echo "MOWBITE_OS_HALT the board"; else { echo "$D
 while :; do
   mosquitto_sub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/request | while read -r l; do
     id=$(printf '%s' "$l" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-    mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/response -m "{\"jsonrpc\":\"2.0\",\"result\":{\"name\":\"mowbite-os\",\"platform\":\"nx60i\"},\"id\":\"$id\"}"
+    mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/response -m "{\"jsonrpc\":\"2.0\",\"result\":{\"api\":87,\"name\":\"mowbite-os\",\"platform\":\"yardforce_nx60i\",\"version\":\"3ee9514\"},\"id\":\"$id\"}"
   done
   sleep 1
 done &
