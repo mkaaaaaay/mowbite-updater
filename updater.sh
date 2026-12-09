@@ -4131,7 +4131,7 @@ check_self() {
 # the count of devices, unless the owner set count 0 (its id deleted then): once a day at a check, an https post of a
 # random id made and kept here (never from the hardware, never logged or in its status), "openmower", the model picked
 # or OpenMower's HARDWARE_PLATFORM, the updater's version and channel. nothing else, in the background, no second try.
-# a MowBite OS host counts itself
+# MowBite OS counts itself: nothing while it runs or the switch is on its way
 COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
 count() {
   local day id m v c=release
@@ -4140,7 +4140,7 @@ count() {
     return 0
   fi
   day=$(date +%F)
-  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_host || return 0
+  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy && ! os_host || return 0
   id=$(cat "$STATE/count_id" 2> /dev/null)
   if ! valid "$id" '[0-9a-f]{32}'; then
     id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

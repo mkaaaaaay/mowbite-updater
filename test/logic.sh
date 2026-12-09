@@ -2516,13 +2516,14 @@ fi
 
 if [ "$only" = all ] || [ "$only" = count ]; then
 # the count: once a day with its id kept, the model picked or else HARDWARE_PLATFORM, the updater's release or commit,
-# nothing on a MowBite OS host, nothing and its id deleted with the owner's count 0
+# nothing on a MowBite OS host or on the way there, nothing and its id deleted with the owner's count 0
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> /fake/count\n' > /fake/bin/wget
 chmod +x /fake/bin/wget
 rm -f "$STATE/count_id" "$STATE/count_day" /fake/count
 counted() {
   (
     os_host() { [ -e /fake/os_host ]; }
+    os_busy() { [ -e /fake/os_busy ]; }
     om_env_val() { [ "$1" = HARDWARE_PLATFORM ] && echo 2; }
     conf() { case $1 in os_model) cat /fake/os_model ;; count) cat /fake/count_on 2> /dev/null || echo "$2" ;; *) echo "$2" ;; esac; }
     count
@@ -2562,6 +2563,11 @@ rm "$STATE/count_day"
 : > /fake/os_host
 counted
 [ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent from a MowBite OS host"
+rm -f /fake/os_host
+: > /fake/os_busy
+counted
+[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent while the switch to MowBite OS is on its way"
+rm -f /fake/os_busy
 ! grep -rqF "$id" "$STATE/log" "$STATE/status" 2> /dev/null || bad "count: its id in the log or the status"
 # the owner's count 0: nothing sent, its id deleted
 rm -f /fake/os_host
