@@ -359,6 +359,7 @@ const DE = {
   "it can't take over OpenMower's map": 'es kann die Karte von OpenMower nicht übernehmen',
   'back on OpenMower, with the map from MowBite OS': 'zurück auf OpenMower, mit der Karte aus MowBite OS',
   "back on OpenMower with the map from MowBite OS, some areas couldn't be taken over": 'zurück auf OpenMower mit der Karte aus MowBite OS, manche Flächen ließen sich nicht übernehmen',
+  "back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: Die Karte aus MowBite OS hätte eine Fläche mähen lassen, die nicht gemäht wird. Änderungen an der Karte unter MowBite OS fehlen darin',
   'back on OpenMower, with its own map from before the switch': 'zurück auf OpenMower, mit seiner eigenen Karte von vor dem Wechsel',
   "nothing done: it isn't possible right now": 'nicht gemacht: Das geht gerade nicht',
   "nothing done: MowBite's schedule couldn't be held": 'nicht gemacht: Der Zeitplan von MowBite ließ sich nicht anhalten',
@@ -1293,8 +1294,8 @@ function missing() {
 }
 
 // MowBite OS in OpenMower's place, on OpenMower's card. os_switch: "yes <MB> keep|drop import|kept" offered, "no <why>
-// [<MB needed> <MB there>]", "on <since>". switch_os: its step there ("os <step>") or back ("openmower <step> [map|old
-// [lost]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
+// [<MB needed> <MB there>]", "on <since>". switch_os: its step there ("os <step>") or back ("openmower <step> [map [lost]|old
+// [unsafe]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
 // check_failed: on it, its lock for driving by itself closed
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');
@@ -1441,6 +1442,7 @@ function osResult() {
     case 'rolled_back':
       return warn(tr("MowBite OS didn't run as it should: {why}. OpenMower runs again as before.", {why: trWhy(OS_WHY, a)}));
     case 'back':
+      if (b === 'old' && c === 'unsafe') return warn(tr("back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it"));
       if (b !== 'map') return ok(tr('back on OpenMower, with its own map from before the switch'));
       return c === 'lost' ? warn(tr("back on OpenMower with the map from MowBite OS, some areas couldn't be taken over")) : ok(tr('back on OpenMower, with the map from MowBite OS'));
     case 'error':

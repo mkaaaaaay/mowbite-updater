@@ -91,7 +91,7 @@ form status sound refused <unix s> stopped|os_host|no_sound|language|no_params|m
 form status sound waiting|written <unix s>
 form status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
 form status sound_values enabled:<true|false> volume:<-1 to 100> language:<code>, each as the file has it, - when it hasn't, other when apps can't take it
-form status switch_os openmower export|stop|om|data|start [map|old [lost]]
+form status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe]]
 form status switch_os os back rolled_back|error <why>
 form status switch_os os pull|stop|drop|start|wait
 form status updater_release <its tag, v1.2.0>, none for a build of main

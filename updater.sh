@@ -2634,7 +2634,7 @@ os_switch() {
 }
 # form: status switch_os os pull|stop|drop|start|wait
 # form: status switch_os os back rolled_back|error <why>
-# form: status switch_os openmower export|stop|om|data|start [map|old [lost]]
+# form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe]]
 # form: status os_ran <container>:<its restart policy>:running|stopped ...
 # form: status os_image <image> <its id, or -> <MB free it needs> import|kept
 # form: status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
@@ -3135,7 +3135,12 @@ os_export() {
     0)
       if head -c 64 "$dir/map.json" 2> /dev/null | tr -d ' \t\r\n' | grep -q '^{'; then
         how=map
-        tr -d ' \t\r\n' < "$dir/report.json" 2> /dev/null | grep -qF '"lost":[]' || how="map lost"
+        if ! os_export_safe "$dir"; then
+          how="old unsafe"
+          log "os: its export would make an area mowed that isn't, OpenMower keeps its map from before"
+        elif ! tr -d ' \t\r\n' < "$dir/report.json" 2> /dev/null | grep -qF '"lost":[]'; then
+          how="map lost"
+        fi
       else
         log "os: its export has no map"
       fi
@@ -3153,6 +3158,25 @@ os_export() {
   fi
   # shellcheck disable=SC2086
   status switch_os openmower stop $how
+}
+# whether the OS's export in folder $1 is safe for OpenMower: its report there with its list of what was lost, none of
+# that an inactive area still in the map (OpenMower would mow it) or an area's active or mowable. one it can't read
+# (no id, no key): not safe
+os_export_safe() {
+  local out id
+  out=$(tr -d ' \t\r\n' < "$1/report.json" 2> /dev/null | awk '
+    BEGIN { RS = "{"; bad = 1 }
+    function val(k) { if (!match($0, "\"" k "\":\"[^\"]*\"")) return ""; return substr($0, RSTART + length(k) + 4, RLENGTH - length(k) - 5) }
+    /"lost":\[/ { bad = 0 }
+    val("kind") == "inactive" { print "id " val("id") }
+    val("kind") == "property" && (val("key") == "" || val("key") == "mowable" || val("key") == "active") { print "bad" }
+    END { if (bad) print "bad" }')
+  ! printf '%s\n' "$out" | grep -qx bad || return 1
+  for id in $(printf '%s\n' "$out" | sed -n 's/^id //p'); do
+    valid "$id" '[A-Za-z0-9_.-]{1,128}' || return 1
+    ! grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$id\"" "$1/map.json" || return 1
+  done
+  ! printf '%s\n' "$out" | grep -qx 'id '
 }
 # map: OpenMower's map.json from the OS's export, what it has now kept first. old: as it was before the way there (the
 # OS had it read-only)

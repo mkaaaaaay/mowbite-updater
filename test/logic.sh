@@ -2048,8 +2048,9 @@ alone os os_switch openmower
 ! running mowbite-os && ! running mowbite-mosquitto && [ "$(get os_stack)" = mbt-os ] || bad "os: the OS not stopped"
 [ "$(first '^start omq')" -lt "$(first '^start om$')" ] && [ "$(first '^hold')" -lt "$(first '^start om$')" ] || bad "os: OpenMower before its broker or unheld"
 [ "$(data_dirs openmower | wc -l)" -ge 2 ] || bad "os: what OpenMower had not kept before the map came"
-# lost, busy, an export that fails
-for w in lost busy failed gone out; do
+# lost, busy, an export that fails, one not safe for OpenMower (an inactive area in its map, an area's mowable or active
+# lost, no report) and one that is (the inactive area left out)
+for w in lost busy failed gone out inactive mowable active noreport left; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
@@ -2062,6 +2063,16 @@ for w in lost busy failed gone out; do
   failed) echo 1 > /fake/export ;;
   gone) echo exited > /fake/c/mowbite-os/status && echo "0 unknown" > /fake/mower ;;
   out) echo "0 MOWING" > /fake/mower ;;
+  inactive | left)
+    echo 0 > /fake/export
+    printf '{"lost": [{"kind": "inactive", "id": "Wg1", "name": "Weg"}]}\n' > /fake/os_report
+    if [ $w = inactive ]; then echo '{"areas": [{"id": "Wg1", "properties": {"type": "mow"}}]}' > /fake/os_map; else echo '{"areas": [{"id": "G2"}]}' > /fake/os_map; fi
+    ;;
+  mowable | active)
+    echo 0 > /fake/export
+    printf '{"lost": [{"kind": "property", "id": "N3", "name": "", "key": "%s"}]}\n' $w > /fake/os_report
+    ;;
+  noreport) echo 0 > /fake/export && : > /fake/os_report ;;
   esac
   alone os os_switch openmower
   echo 1 > /fake/mower
@@ -2069,12 +2080,19 @@ for w in lost busy failed gone out; do
   lost) [ "$(get os | cut -d' ' -f1,3-)" = "back map lost" ] && on_om || bad "os: lost not said: $(get os)" ;;
   out) [ "$(get os)" = "error not_docked" ] && running mowbite-os && [ -z "$(get switch_os)" ] || bad "os: back while it drives: $(get os)" ;;
   busy) [ "$(get os)" = "error busy" ] && running mowbite-os && [ -n "$(get os_ran)" ] && [ -z "$(get switch_os)" ] || bad "os: busy, but: $(get os)" ;;
+  inactive | mowable | active | noreport)
+    [ "$(get os | cut -d' ' -f1,3-)" = "back old unsafe" ] && on_om && [ "$(cat /vol/ros/map.json)" = '{"areas":["front"]}' ] ||
+      bad "os: an export not safe ($w) taken: $(get os), $(cat /vol/ros/map.json)"
+    ;;
+  left) [ "$(get os | cut -d' ' -f1,3-)" = "back map lost" ] && on_om && grep -q G2 /vol/ros/map.json || bad "os: an inactive area left out not taken: $(get os)" ;;
   *)
     [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om && [ "$(cat /vol/ros/map.json)" = '{"areas":["front"]}' ] ||
       bad "os: export $w, but: $(get os), $(cat /vol/ros/map.json)"
     ;;
   esac
 done
+echo '{"areas":["os"]}' > /fake/os_map
+echo '{"lost": [{"kind": "drawn"}]}' > /fake/os_report
 # OpenMower that doesn't come back: noted, a tap goes on
 cp -p /fake/on_os /st/status
 for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
