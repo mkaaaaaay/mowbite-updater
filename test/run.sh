@@ -360,6 +360,7 @@ services:
       MOWBITE_OS_REPO: $REG/$P-os
       MOWBITE_OS_RELEASES: http://127.0.0.1:$FEED/gh/mkaaaaaay/mowbite-releases
       MOWBITE_OS_SIGNERS: /os.signers
+      UPDATER_COUNT_URL: http://127.0.0.1:$FEED/count
       OPENMOWER_CONTAINER: $P-om
       OM_RELEASES: http://127.0.0.1:$FEED/releases.atom
       PLANNER_GITHUB: http://127.0.0.1:$FEED/gh
@@ -1807,6 +1808,16 @@ until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' m
   ok "its map.json from the OS, owner and rights as they were" || bad "its map.json: $(cat "$WORK/ros/map.json") $(perm "$WORK/ros/map.json")"
 look_os "endswith(' keep kept')" && ok "offered again, with the OS's data from before" ||
   bad "the offer afterwards: $(val "s.get('os_switch')")"
+
+# (counted once a day with its id kept, which shows nowhere else)
+cid=$(cat "$STATE/count_id" 2> /dev/null)
+n=$(grep -c . "$WORK/feed/count" 2> /dev/null)
+[ ${#cid} = 32 ] && [ "${n:-0}" -ge 1 ] && [ "${n:-0}" -le 2 ] &&
+  grep -q "^{\"id\":\"$cid\",\"system\":\"openmower\",\"platform\":\"[^\"]*\",\"version\":\"[^\"]*\",\"channel\":\"[a-z]*\"}\$" "$WORK/feed/count" &&
+  ! grep -rqF "$cid" "$STATE/log" "$STATE/status" && ! st | grep -qF "$cid" &&
+  ok "counted once a day, its id nowhere else" || bad "the count: $n, $(head -c 300 "$WORK/feed/count" 2> /dev/null)"
+[ "$(post conf "count 0")" = ok ] && [ "$(val "c.get('count')")" = 0 ] && [ ! -e "$STATE/count_id" ] &&
+  ok "not counted on the owner's word, its id deleted" || bad "count 0: $(val "c.get('count')"), id $(cat "$STATE/count_id" 2> /dev/null)"
 
 say "done"
 finished=1

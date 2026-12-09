@@ -4,6 +4,7 @@ answer cache
 answer conf
 answer container
 answer containers
+answer count
 answer data
 answer days
 answer gate
@@ -59,6 +60,7 @@ env STATE_DIR
 env TEST_LABEL
 env UPDATER_CALIB_WAIT
 env UPDATER_CONTAINER
+env UPDATER_COUNT_URL
 env UPDATER_HOLD_WAIT
 env UPDATER_OS_CALM
 env UPDATER_OS_WAIT
@@ -127,6 +129,7 @@ request switch=os
 setting <part>
 setting <part>_auto
 setting at
+setting count
 setting days
 setting openmower
 setting os

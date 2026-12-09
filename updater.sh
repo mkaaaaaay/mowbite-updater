@@ -4128,6 +4128,36 @@ check_self() {
   fi
 }
 
+# the count of devices, unless the owner set count 0 (its id deleted then): once a day at a check, an https post of a
+# random id made and kept here (never from the hardware, never logged or in its status), "openmower", the model picked
+# or OpenMower's HARDWARE_PLATFORM, the updater's version and channel. nothing else, in the background, no second try.
+# a MowBite OS host counts itself
+COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/}
+count() {
+  local day id m v c=release
+  if [ "$(conf count 1)" != 1 ]; then
+    rm -f "$STATE/count_id" "$STATE/count_day"
+    return 0
+  fi
+  day=$(date +%F)
+  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_host || return 0
+  id=$(cat "$STATE/count_id" 2> /dev/null)
+  if ! valid "$id" '[0-9a-f]{32}'; then
+    id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    valid "$id" '[0-9a-f]{32}' && echo "$id" > "$STATE/count_id" || return 0
+  fi
+  echo "$day" > "$STATE/count_day"
+  m=$(conf os_model "")
+  [ "$m" != none ] && valid "$m" '[a-z0-9-]{1,32}' || m=$(om_env_val HARDWARE_PLATFORM)
+  valid "$m" '[A-Za-z0-9._-]{1,32}' || m=
+  v=$(get updater_release | sed 's/^v//')
+  valid "$v" "$VERSION_RE" || { v=$(get updater_running | cut -d' ' -f1); c=main; }
+  valid "$v" "$VERSION_RE|[0-9a-f]{7,40}" || v=
+  timeout 20 wget -q -T 15 -O /dev/null --header 'Content-Type: application/json' \
+    --post-data "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"$m\",\"version\":\"$v\",\"channel\":\"$c\"}" \
+    "$COUNT_URL" > /dev/null 2>&1 &
+}
+
 # itself: a helper container on the image that runs now (self.sh) recreates it on the new one, from inside compose
 # would stop this container before the new one starts. the helper sees it come up, else puts this one back. asked for
 # ($1 manual): with the download on the bar and a word on its card when there's nothing new. at night: quiet, and an
@@ -4268,6 +4298,7 @@ check_all() {
   done
   alive
   asked || check_self
+  asked || count
   if ! asked; then
     alive
     check_room

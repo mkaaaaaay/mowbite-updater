@@ -1,7 +1,8 @@
 # a made-up github for the test (test/run.sh): the files of a folder (a query left off, as git's info/refs?service=...
 # and the feeds), and <repo>/releases/latest sending where its file says: tag/v1.2.0 to that release, empty to the list
 # of releases (there's none without a dash). without that file an error, as github without an answer. while the file
-# "slow" is in the folder each answer takes 5 s (a look of the updater that lasts)
+# "slow" is in the folder each answer takes 5 s (a look of the updater that lasts). a post to /count: its body a line
+# of the file "count" there
 # python3 github.py <folder> <port>
 import http.server
 import os
@@ -42,6 +43,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.slow()
         if not self.latest():
             super().do_GET()
+
+    def do_POST(self):
+        if self.path != '/count':
+            self.send_error(404)
+            return
+        body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        with open(os.path.join(folder, 'count'), 'ab') as f:
+            f.write(body + b'\n')
+        self.send_response(204)
+        self.end_headers()
 
     def do_HEAD(self):
         self.slow()

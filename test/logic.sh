@@ -9,7 +9,7 @@
 # done, a download that fails and its tries, a version that doesn't run, a stop halfway, a build that fails, all of it
 # with OpenMower and the planner waiting for each other as with OM_PLANNER=external), and MowBite OS in OpenMower's place
 # (offered or not, there and back, kept or deleted first, given up at each step, on after a stop halfway). in the
-# image it's built on, nothing written here. what failed a line, 1 then. test/logic.sh data (or self, nokeep, os): only those
+# image it's built on, nothing written here. what failed a line, 1 then. test/logic.sh data (or self, nokeep, os, count): only those
 # (cases change the updater's functions in subshells of their own)
 # shellcheck disable=SC2031,SC2329
 set -u
@@ -2512,6 +2512,50 @@ echo '{"current_state":"idle_docked","is_charging":1}' > /fake/state
   os_clear
 )
 called '^rmi r/u:1' && ! called '^rmi r/loc:1' || bad "os: cleared an image built here: $(grep '^rmi' /fake/calls | tr '\n' '|')"
+fi
+
+if [ "$only" = all ] || [ "$only" = count ]; then
+# the count: once a day with its id kept, the model picked or else HARDWARE_PLATFORM, the updater's release or commit,
+# nothing on a MowBite OS host, nothing and its id deleted with the owner's count 0
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> /fake/count\n' > /fake/bin/wget
+chmod +x /fake/bin/wget
+rm -f "$STATE/count_id" "$STATE/count_day" /fake/count
+counted() {
+  (
+    os_host() { [ -e /fake/os_host ]; }
+    om_env_val() { [ "$1" = HARDWARE_PLATFORM ] && echo 2; }
+    conf() { case $1 in os_model) cat /fake/os_model ;; count) cat /fake/count_on 2> /dev/null || echo "$2" ;; *) echo "$2" ;; esac; }
+    count
+    wait
+  )
+}
+echo nx60i > /fake/os_model
+status updater_release v1.5.2
+counted
+counted
+id=$(cat "$STATE/count_id")
+[ ${#id} = 32 ] && [ "$(grep -c . /fake/count)" = 1 ] &&
+  grep -qxF -- "-q -T 15 -O /dev/null --header Content-Type: application/json --post-data {\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"nx60i\",\"version\":\"1.5.2\",\"channel\":\"release\"} https://count.mowbite.com/" /fake/count ||
+  bad "count: not once with the model picked: $(cat /fake/count)"
+echo none > /fake/os_model
+status updater_release
+status updater_running abc1234 2026-12-09
+rm "$STATE/count_day"
+counted
+[ "$(cat "$STATE/count_id")" = "$id" ] &&
+  [ "$(tail -n1 /fake/count | sed 's/.*--post-data //')" = "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"2\",\"version\":\"abc1234\",\"channel\":\"main\"} https://count.mowbite.com/" ] ||
+  bad "count: not with HARDWARE_PLATFORM and the commit, or a new id: $(tail -n1 /fake/count)"
+rm "$STATE/count_day"
+: > /fake/os_host
+counted
+[ "$(grep -c . /fake/count)" = 2 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent from a MowBite OS host"
+! grep -rqF "$id" "$STATE/log" "$STATE/status" 2> /dev/null || bad "count: its id in the log or the status"
+# the owner's count 0: nothing sent, its id deleted
+rm -f /fake/os_host
+echo 0 > /fake/count_on
+counted
+[ "$(grep -c . /fake/count)" = 2 ] && [ ! -e "$STATE/count_id" ] || bad "count: sent or its id kept with count 0"
+rm -f /fake/bin/wget /fake/os_model /fake/count_on
 fi
 
 [ $fails = 0 ]
