@@ -191,6 +191,10 @@ without a crash.
   that fit it). The release comes from MowBite's signed list of releases, its image by its digest. With the mower idle
   in its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else
   OpenMower comes back as it was. The way back goes the same way and takes the OS's map along.
+- **Counted:** once a day, when it checks for updates, it tells `count.mowbite.com` that one more mower runs it: a
+  random id made on the mower (not from its hardware), "openmower", the model, its own version and channel. Nothing
+  else, no map, no place, no login. The counter keeps no IP addresses. Turn it off in MowBite's settings or with
+  `count 0` (see the interface below), the id is deleted then. On MowBite OS the OS counts itself, the updater doesn't.
 - **One updater per mower:** a second one on the same Docker waits until the first one is gone.
 - **Your stacks folder:** it works on the stacks in `/opt/stacks` (Dockge's folder). If yours are somewhere else, change
   both sides of that line in `compose.yaml`.
@@ -235,7 +239,8 @@ network.
   (`<since> now:<app> self back:<app> ...`) from when it takes one until its run shows, `status.looking` (`<since>`)
   while it looks for updates
 - `POST /cgi-bin/updater?conf` with lines like `openmower edge`, `mowbite stable`, `mowbite_auto 1`, `at 03:00`,
-  `days daily` (or `days 1,3,5`, Monday is 1), `picked app1,app2` (or `picked none`). Lines left out stay as they are
+  `days daily` (or `days 1,3,5`, Monday is 1), `picked app1,app2` (or `picked none`), `count 0` (not counted, its id
+  deleted) or `count 1` (the default). Lines left out stay as they are
 - `POST ?now` (itself first, then all apps) or `?now=<app>`, `?self` (only itself), `?back=<app>`, `?data=<app>-<at>`
   (a copy of its data back), `?check`, `?room`, `?free=img:<id>`, `?free=cache`, `?free=all`. Its own state is in `status` as `updater_running`, `updater_available`
   and `updater`. What came of an app last is `status.<app>`, from when `status.<app>_at` (unix time), the mower's time
