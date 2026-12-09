@@ -4132,7 +4132,7 @@ check_self() {
 # random id made and kept here (never from the hardware, never logged or in its status), "openmower", the model picked
 # or OpenMower's HARDWARE_PLATFORM, the updater's version and channel. nothing else, in the background, no second try.
 # a MowBite OS host counts itself
-COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/}
+COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
 count() {
   local day id m v c=release
   if [ "$(conf count 1)" != 1 ]; then
@@ -4148,11 +4148,12 @@ count() {
   fi
   echo "$day" > "$STATE/count_day"
   m=$(conf os_model "")
-  [ "$m" != none ] && valid "$m" '[a-z0-9-]{1,32}' || m=$(om_env_val HARDWARE_PLATFORM)
-  valid "$m" '[A-Za-z0-9._-]{1,32}' || m=
+  [ "$m" != none ] && valid "$m" '[a-z0-9-]{1,32}' || m=$(om_env_val HARDWARE_PLATFORM | tr '[:upper:]' '[:lower:]')
+  # (the counter takes no empty value)
+  valid "$m" '[a-z0-9_-]{1,32}' || m=unknown
   v=$(get updater_release | sed 's/^v//')
   valid "$v" "$VERSION_RE" || { v=$(get updater_running | cut -d' ' -f1); c=main; }
-  valid "$v" "$VERSION_RE|[0-9a-f]{7,40}" || v=
+  valid "$v" "$VERSION_RE|[0-9a-f]{7,40}" || v=unknown
   timeout 20 wget -q -T 15 -O /dev/null --header 'Content-Type: application/json' \
     --post-data "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"$m\",\"version\":\"$v\",\"channel\":\"$c\"}" \
     "$COUNT_URL" > /dev/null 2>&1 &

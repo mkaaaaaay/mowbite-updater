@@ -2535,7 +2535,7 @@ counted
 counted
 id=$(cat "$STATE/count_id")
 [ ${#id} = 32 ] && [ "$(grep -c . /fake/count)" = 1 ] &&
-  grep -qxF -- "-q -T 15 -O /dev/null --header Content-Type: application/json --post-data {\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"nx60i\",\"version\":\"1.5.2\",\"channel\":\"release\"} https://count.mowbite.com/" /fake/count ||
+  grep -qxF -- "-q -T 15 -O /dev/null --header Content-Type: application/json --post-data {\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"nx60i\",\"version\":\"1.5.2\",\"channel\":\"release\"} https://count.mowbite.com/v1/report" /fake/count ||
   bad "count: not once with the model picked: $(cat /fake/count)"
 echo none > /fake/os_model
 status updater_release
@@ -2543,18 +2543,31 @@ status updater_running abc1234 2026-12-09
 rm "$STATE/count_day"
 counted
 [ "$(cat "$STATE/count_id")" = "$id" ] &&
-  [ "$(tail -n1 /fake/count | sed 's/.*--post-data //')" = "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"2\",\"version\":\"abc1234\",\"channel\":\"main\"} https://count.mowbite.com/" ] ||
+  [ "$(tail -n1 /fake/count | sed 's/.*--post-data //')" = "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"2\",\"version\":\"abc1234\",\"channel\":\"main\"} https://count.mowbite.com/v1/report" ] ||
   bad "count: not with HARDWARE_PLATFORM and the commit, or a new id: $(tail -n1 /fake/count)"
+# nothing known: unknown, the counter takes no empty value
+echo none > /fake/os_model
+status updater_running '?' 2026-12-09
+rm "$STATE/count_day"
+(
+  om_env_val() { :; }
+  os_host() { return 1; }
+  conf() { echo "$2"; }
+  count
+  wait
+)
+tail -n1 /fake/count | grep -qF '"platform":"unknown","version":"unknown","channel":"main"}' ||
+  bad "count: an empty value sent: $(tail -n1 /fake/count)"
 rm "$STATE/count_day"
 : > /fake/os_host
 counted
-[ "$(grep -c . /fake/count)" = 2 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent from a MowBite OS host"
+[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent from a MowBite OS host"
 ! grep -rqF "$id" "$STATE/log" "$STATE/status" 2> /dev/null || bad "count: its id in the log or the status"
 # the owner's count 0: nothing sent, its id deleted
 rm -f /fake/os_host
 echo 0 > /fake/count_on
 counted
-[ "$(grep -c . /fake/count)" = 2 ] && [ ! -e "$STATE/count_id" ] || bad "count: sent or its id kept with count 0"
+[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_id" ] || bad "count: sent or its id kept with count 0"
 rm -f /fake/bin/wget /fake/os_model /fake/count_on
 fi
 
