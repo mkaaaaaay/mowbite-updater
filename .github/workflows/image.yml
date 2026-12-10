@@ -157,7 +157,7 @@ jobs:
 
   # the image from build against a made-up mower on the runner's docker, on a pc and on an arm machine like the mowers: its interface, update and back, a version that doesn't
   # start, the mower out, stopped halfway, picked apps, stable, OpenMower with its .env and the planner built on it, the
-  # night, a registry without an answer, making room, builds, itself and a broken version of itself. about 45 minutes,
+  # night, a registry without an answer, making room, builds, itself and a broken version of itself. about 70 minutes,
   # most of it waiting for versions that don't start
   test:
     needs: build
@@ -167,7 +167,7 @@ jobs:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: read
