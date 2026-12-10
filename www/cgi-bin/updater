@@ -107,7 +107,7 @@ POST)
       keep days '(daily|[1-7](,[1-7]){0,6})'
       keep os '(none|os-[0-9a-f]{12})'
       # (only a model that fits this mower, as its status lists them)
-      v=$(pick os_model '(none|[a-z0-9-]{1,32})')
+      v=$(pick os_model '(none|[a-z0-9_-]{1,32})')
       case ,$(get os_models), in *",$v,"*) ;; *) [ "$v" = none ] || v= ;; esac
       [ -n "$v" ] || v=$(conf os_model "")
       [ -z "$v" ] || [ "$v" = none ] || echo "os_model $v"
@@ -192,7 +192,7 @@ GET)
   fi
   if [ "${QUERY_STRING%%=*}" = models ]; then
     k=${QUERY_STRING#models=}
-    valid "$k" '[a-z0-9-]{1,32}' && case ,$(get os_models), in *",$k,"*) true ;; *) false ;; esac || plain bad
+    valid "$k" '[a-z0-9_-]{1,32}' && case ,$(get os_models), in *",$k,"*) true ;; *) false ;; esac || plain bad
     ext=$(awk -v k="$k" '$1 == k { print $3 }' "$OS_MODELS/fit" 2> /dev/null)
     case $ext in png) t=image/png ;; svg) t=image/svg+xml ;; *) plain bad ;; esac
     printf 'Content-Type: %s\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n' "$t"

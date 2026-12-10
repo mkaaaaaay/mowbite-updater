@@ -1893,7 +1893,7 @@ echo "os_model nx60i" > "$CONF"
     echo ' "schema": 1,'
     echo ' "bundles": ['
     e os stable 5 os-111111111111 '"nx60i"' "r/os:a-arm64@sha256:$D"
-    e os stable 7 os-222222222222 '"nx60i", "other"' "r/os:b-arm64@sha256:$D"
+    e os stable 7 os-222222222222 '"nx60i", "yardforce_nx60i"' "r/os:b-arm64@sha256:$D"
     e os preview 9 os-333333333333 '"nx60i"' "r/os:c-arm64@sha256:$D"
     e os stable 8 os-444444444444 '"nx60i"' "x/os:d-arm64@sha256:$D"
     e os stable 8 os-555555555555 '"nx60i"' 'r/os:e-arm64'
@@ -1905,7 +1905,7 @@ echo "os_model nx60i" > "$CONF"
   ssh-keygen -Y sign -q -f /tmp/k -n mowbite-index /fake/rel/index/index.json
   : > "$CONF"
   os_index
-  [ "$(get os_release)" = "os-222222222222 r/os:b-arm64@sha256:$D nx60i,other" ] || bad "os: not the newest stable release: $(get os_release)"
+  [ "$(get os_release)" = "os-222222222222 r/os:b-arm64@sha256:$D nx60i,yardforce_nx60i" ] || bad "os: not the newest stable release: $(get os_release)"
   echo "os os-333333333333" > "$CONF"
   os_index
   [ "$(get os_release | cut -d' ' -f1)" = os-333333333333 ] || bad "os: not the release kept to: $(get os_release)"
@@ -1925,7 +1925,7 @@ echo "os_model nx60i" > "$CONF"
   os_index
   [ -z "$(get os_release)" ] || bad "os: a release from an index signed by another key: $(get os_release)"
 
-  status os_release "os-222222222222 r/os:b-arm64@sha256:$D nx60i,other"
+  status os_release "os-222222222222 r/os:b-arm64@sha256:$D nx60i,yardforce_nx60i"
   om_env() { echo /tmp/om.env; }
   printf 'export HARDWARE_PLATFORM="2"\r\nESC_TYPE=xesc_mini # the one it has\nMOWER=YardForceSA650\n' > /tmp/om.env
   calib_run() { [ "$1" = read ] && printf 'll/board "YardForce"\nbackup x\n'; }
@@ -1940,27 +1940,28 @@ tron platform=tron confirm=owner HARDWARE_PLATFORM=2
 low platform=nx60i confirm=owner hardware=2
 nothing platform=nx60i confirm=owner HARDWARE_PLATFORM=2
 badsum platform=nx60i confirm=owner HARDWARE_PLATFORM=2
+yf_nx60i platform=yardforce_nx60i confirm=owner HARDWARE_PLATFORM=2
 nx60i platform=nx60i confirm=owner
 TXT
   printf '<svg/>' > $r/nx60i.svg
   printf 'png' > $r/openmower-v2.png
   printf 'x' > $r/badsum.svg
-  for k in sa650 alone tron low; do cp $r/nx60i.svg $r/$k.svg; done
+  for k in sa650 alone tron low yf_nx60i; do cp $r/nx60i.svg $r/$k.svg; done
   j() { printf '"%s": {"texts": {"en": {"name": "%s", "text": "x", "board": "x"}}, "image": {"type": "%s", "sha256": "%s", "bytes": %s}}' "$1" "$1" "$2" "$(sha256sum < "$r/$3" | cut -c1-64)" "$(wc -c < "$r/$3")"; }
   {
     echo '{'
     echo "$(j nx60i image/svg+xml nx60i.svg),"
     echo "$(j openmower-v2 image/png openmower-v2.png),"
-    for k in sa650 alone tron low; do echo "$(j $k image/svg+xml $k.svg),"; done
+    for k in sa650 alone tron low yf_nx60i; do echo "$(j $k image/svg+xml $k.svg),"; done
     j badsum image/svg+xml nx60i.svg && echo
     echo '}'
   } > $r/models.json
   os_models_look
-  [ "$(get os_models)" = nx60i,openmower-v2 ] && [ "$(os_fit openmower-v2)" = nx60i ] && ! os_fit sa650 > /dev/null ||
+  [ "$(get os_models)" = nx60i,openmower-v2,yf_nx60i ] && [ "$(os_fit openmower-v2)" = nx60i ] && [ "$(os_fit yf_nx60i)" = yardforce_nx60i ] && ! os_fit sa650 > /dev/null ||
     bad "os: not the models that fit: $(get os_models), $(tr '\n' ' ' < "$OS_MODELS/fit")"
   # (the page: their entries as they are, a picture by its type and nothing it runs)
   out=$(REQUEST_METHOD=GET QUERY_STRING=models sh /fake/cgi 2> /dev/null | tr -d '\r')
-  [ "$out" = "$(printf 'Content-Type: application/json\nCache-Control: no-store\n\n{"release":"os-222222222222","models":{%s,%s}}' "$(j nx60i image/svg+xml nx60i.svg)" "$(j openmower-v2 image/png openmower-v2.png)")" ] ||
+  [ "$out" = "$(printf 'Content-Type: application/json\nCache-Control: no-store\n\n{"release":"os-222222222222","models":{%s,%s,%s}}' "$(j nx60i image/svg+xml nx60i.svg)" "$(j openmower-v2 image/png openmower-v2.png)" "$(j yf_nx60i image/svg+xml yf_nx60i.svg)")" ] ||
     bad "cgi: models not as they fit: $out"
   out=$(REQUEST_METHOD=GET QUERY_STRING=models=nx60i sh /fake/cgi 2> /dev/null | tr -d '\r')
   printf '%s' "$out" | grep -qx 'Content-Type: image/svg+xml' && printf '%s' "$out" | grep -q "^Content-Security-Policy: default-src 'none'.*sandbox" &&

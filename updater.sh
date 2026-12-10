@@ -2352,7 +2352,7 @@ os_index() {
         img = str("image")
         ser = match($0, /"serial": *[0-9]+/) ? substr($0, RSTART, RLENGTH) : ""
         sub(/^[^:]*: */, "", ser)
-        if (rel !~ /^os-[0-9a-f]+$/ || length(rel) != 15 || ser == "" || pl !~ /^[a-z0-9-]+(,[a-z0-9-]+)*$/) next
+        if (rel !~ /^os-[0-9a-f]+$/ || length(rel) != 15 || ser == "" || pl !~ /^[a-z0-9_-]+(,[a-z0-9_-]+)*$/) next
         if (index(img, repo) != 1 || substr(img, length(repo) + 1) !~ /^[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]+$/) next
         if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) { best = ser + 0; out = rel " " img " " pl }
       }
@@ -2405,7 +2405,7 @@ os_models_look() {
   os_facts "$d/models.txt" > "$d/facts"
   awk -v plat=",$3," '
     FILENAME == ARGV[1] { v[$1] = substr($0, length($1) + 2); next }
-    /^#/ || NF == 0 || $1 !~ /^[a-z0-9-]+$/ || length($1) > 32 || seen[$1]++ { next }
+    /^#/ || NF == 0 || $1 !~ /^[a-z0-9_-]+$/ || length($1) > 32 || seen[$1]++ { next }
     {
       ok = 1; p = ""; c = ""
       for (i = 2; i <= NF && ok; i++) {
@@ -2413,7 +2413,7 @@ os_models_look() {
         sub(/=.*/, "", k)
         w = substr($i, length(k) + 2)
         if (k == $i || w !~ /^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$/) ok = 0
-        else if (k == "platform") { ok = p == "" && w ~ /^[a-z0-9-]+$/ && index(plat, "," w ","); p = w }
+        else if (k == "platform") { ok = p == "" && w ~ /^[a-z0-9_-]+$/ && index(plat, "," w ","); p = w }
         else if (k == "confirm") { ok = w == "owner"; c = w }
         else ok = (k in v) && v[k] != "" && index("," w ",", "," v[k] ",")
       }
