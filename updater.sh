@@ -2328,7 +2328,8 @@ OS_SIGNERS=${MOWBITE_OS_SIGNERS:-/os.allowed_signers}
 # form: status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 # the OS's release offered, from the index of the releases (index.json, signed for mowbite-index, a bundle a line): the
 # one the os line names, else the stable one with the highest serial. only the os's with an image in OS_REPO by its
-# digest and its platforms. none with os none, or when the index can't be had, read or trusted
+# digest and its platforms. none with os none, or when the index can't be had, read or trusted. its channel in
+# os.index/channel
 os_index() {
   local d="$STATE/os.index" pin r=
   pin=$(conf os "")
@@ -2354,12 +2355,19 @@ os_index() {
         sub(/^[^:]*: */, "", ser)
         if (rel !~ /^os-[0-9a-f]+$/ || length(rel) != 15 || ser == "" || pl !~ /^[a-z0-9_-]+(,[a-z0-9_-]+)*$/) next
         if (index(img, repo) != 1 || substr(img, length(repo) + 1) !~ /^[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]+$/) next
-        if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) { best = ser + 0; out = rel " " img " " pl }
+        if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) { best = ser + 0; out = rel " " img " " pl; ch = str("channel") }
       }
-      END { if (out != "") print out }' "$d/index.json")
+      END { if (out != "") print out; print ch }' "$d/index.json")
   fi
-  # shellcheck disable=SC2086
-  status os_release $r
+  { printf '%s\n' "$r" | sed -n 2p > "$d/channel"; } 2> /dev/null
+  # shellcheck disable=SC2046
+  status os_release $(printf '%s\n' "$r" | head -n1)
+}
+# the channel of the OS's release offered, for the OS (MOWBITE_OS_CHANNEL)
+os_channel() {
+  local c
+  c=$(cat "$STATE/os.index/channel" 2> /dev/null)
+  valid "$c" '[a-z]{1,16}' && echo "$c" || echo unknown
 }
 # the image of the OS's release offered
 os_ref() { get os_release | cut -d' ' -f2 | grep .; }
@@ -2502,7 +2510,7 @@ os_files() {
   set -- "${img#"$OS_REPO":}" $3
   # (what was changed by hand in the stack's .env from before stays: a line that differs from the env.example it came
   # from, not one of the updater's own)
-  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS|MOWBITE_PLATFORM|MOWBITE_MODEL)=' '
+  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS|MOWBITE_PLATFORM|MOWBITE_MODEL|MOWBITE_OS_CHANNEL)=' '
       function key(l) { sub(/=.*/, "", l); return l }
       BEGIN {
         while ((getline l < was) > 0) { sub(/\r$/, "", l); ex[l] = 1 }
@@ -2513,7 +2521,7 @@ os_files() {
       /^[A-Za-z_][A-Za-z0-9_]*=/ && (key($0) in set) { print set[key($0)]; delete set[key($0)]; next }
       { print }
       END { for (k in set) print set[k] }' "$dir/env.example"
-    printf 'MOWBITE_OS_TAG=%s\nMOWBITE_DATUM_LAT=%s\nMOWBITE_DATUM_LONG=%s\nMOWBITE_DATUM_HEIGHT=%s\nMOWBITE_IMPORT_ROS=%s\nMOWBITE_IMPORT_PARAMS=%s\nMOWBITE_PLATFORM=%s\nMOWBITE_MODEL=%s\n' "$@"
+    printf 'MOWBITE_OS_TAG=%s\nMOWBITE_DATUM_LAT=%s\nMOWBITE_DATUM_LONG=%s\nMOWBITE_DATUM_HEIGHT=%s\nMOWBITE_IMPORT_ROS=%s\nMOWBITE_IMPORT_PARAMS=%s\nMOWBITE_PLATFORM=%s\nMOWBITE_MODEL=%s\nMOWBITE_OS_CHANNEL=%s\n' "$@" "$(os_channel)"
   } > "$dir/.env" || return 1
   out=$(os_compose $T_REGISTRY "$dir" config 2> /dev/null) || return 1
   printf '%s\n' "$out" | grep -q '^ *target: /export$' || return 2

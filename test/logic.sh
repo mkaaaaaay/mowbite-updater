@@ -1586,6 +1586,7 @@ os_fresh() {
   echo 0 > /fake/up
   echo "os_model nx60i" > "$CONF"
   status os_release os-0123456789ab r/os:t1 nx60i
+  mkdir -p "$STATE/os.index" && echo preview > "$STATE/os.index/channel"
   status parts openmower:om:openmower planner:pl:build mowbite:mb:image
   check_room
   : > /fake/calls
@@ -1833,11 +1834,11 @@ done
 os_fresh
 mkdir -p /stacks/mowbite-os
 printf 'MOWBITE_OS_TAG=\nTZ=Europe/Berlin\nMOWBITE_DATA_DIR=/d/old\nMOWBITE_JOURNAL_DIR=/d/journal\n' > /stacks/mowbite-os/env.example
-printf 'MOWBITE_OS_TAG=t0\r\nTZ=Europe/Paris\r\nMOWBITE_DATA_DIR=/d/mine\r\nMOWBITE_JOURNAL_DIR=/d/journal\r\nEXTRA=1\r\nMOWBITE_IMPORT_ROS=/x\r\n' > /stacks/mowbite-os/.env
+printf 'MOWBITE_OS_TAG=t0\r\nTZ=Europe/Paris\r\nMOWBITE_DATA_DIR=/d/mine\r\nMOWBITE_JOURNAL_DIR=/d/journal\r\nEXTRA=1\r\nMOWBITE_IMPORT_ROS=/x\r\nMOWBITE_OS_CHANNEL=stable\r\n' > /stacks/mowbite-os/.env
 sed -i 's|^MOWBITE_JOURNAL_DIR=.*|MOWBITE_JOURNAL_DIR=/d/j2|' /fake/osimg/env.example
 status os_stack mbt-os
 os_files r/os:t1@sha256:d0 /tmp/os.env "53.1 9.2 0 /vol/ros /vol/params nx60i openmower-v2"
-[ "$(sort /tmp/os.env/.env | tr '\n' ' ')" = "EXTRA=1 MOWBITE_DATA_DIR=/d/mine MOWBITE_DATUM_HEIGHT=0 MOWBITE_DATUM_LAT=53.1 MOWBITE_DATUM_LONG=9.2 MOWBITE_IMPORT_PARAMS=/vol/params MOWBITE_IMPORT_ROS=/vol/ros MOWBITE_JOURNAL_DIR=/d/j2 MOWBITE_MODEL=openmower-v2 MOWBITE_OS_TAG=t1@sha256:d0 MOWBITE_PLATFORM=nx60i TZ=Europe/Paris " ] ||
+[ "$(sort /tmp/os.env/.env | tr '\n' ' ')" = "EXTRA=1 MOWBITE_DATA_DIR=/d/mine MOWBITE_DATUM_HEIGHT=0 MOWBITE_DATUM_LAT=53.1 MOWBITE_DATUM_LONG=9.2 MOWBITE_IMPORT_PARAMS=/vol/params MOWBITE_IMPORT_ROS=/vol/ros MOWBITE_JOURNAL_DIR=/d/j2 MOWBITE_MODEL=openmower-v2 MOWBITE_OS_CHANNEL=preview MOWBITE_OS_TAG=t1@sha256:d0 MOWBITE_PLATFORM=nx60i TZ=Europe/Paris " ] ||
   bad "os: the .env from before not kept as it should: $(sort /tmp/os.env/.env | tr '\n' ' ')"
 (
   os_kept() { [ "$1" = /d/mine ]; }
@@ -1880,7 +1881,7 @@ echo "os_model nx60i" > "$CONF"
 # OS_REPO by its digest and its platforms, nothing without a good signature. the models of it that fit this mower, a
 # picture each, for the page
 (
-  eval "$(sed -n '/^os_index() {/,/^}/p; /^os_models_look() {/,/^}/p' /r/updater.sh)"
+  eval "$(sed -n '/^os_index() {/,/^}/p; /^os_channel() {/,/^}/p; /^os_models_look() {/,/^}/p' /r/updater.sh)"
   wget() { for u; do :; done; cat "/fake/rel/${u#*/releases/download/}" 2> /dev/null; }
   ssh-keygen -q -t ed25519 -N '' -f /tmp/k > /dev/null
   printf 'mowbite namespaces="mowbite-index" %s\n' "$(cut -d' ' -f1,2 /tmp/k.pub)" > /tmp/signers
@@ -1906,15 +1907,18 @@ echo "os_model nx60i" > "$CONF"
   : > "$CONF"
   os_index
   [ "$(get os_release)" = "os-222222222222 r/os:b-arm64@sha256:$D nx60i,yardforce_nx60i" ] || bad "os: not the newest stable release: $(get os_release)"
+  [ "$(os_channel)" = stable ] || bad "os: the channel of a stable release: $(os_channel)"
   echo "os os-333333333333" > "$CONF"
   os_index
   [ "$(get os_release | cut -d' ' -f1)" = os-333333333333 ] || bad "os: not the release kept to: $(get os_release)"
+  [ "$(os_channel)" = preview ] || bad "os: the channel of the release kept to: $(os_channel)"
   echo "os t1" > "$CONF"
   os_index
   [ "$(get os_release | cut -d' ' -f1)" = os-222222222222 ] || bad "os: a tag from before not taken as the newest: $(get os_release)"
   echo "os none" > "$CONF"
   os_index
   [ -z "$(get os_release)" ] || bad "os: a release with os none: $(get os_release)"
+  [ "$(os_channel)" = unknown ] || bad "os: a channel without a release: $(os_channel)"
   : > "$CONF"
   sed -i 's/"serial": 5,/"serial": 50,/' /fake/rel/index/index.json
   os_index
@@ -2008,6 +2012,7 @@ called 'os_compose.* up .*--force-recreate' || bad "os: its containers not made 
 [ "$(first '^pull r/os:t1')" -lt "$(first '^stop')" ] && [ "$(last '^stop om$')" -lt "$(first '^stop omq')" ] && [ "$(first '^stop omq')" -lt "$(first 'os_compose.* up ')" ] ||
   bad "os: not in its order: $(grep '^pull\|^stop\|up -d' /fake/calls | tr '\n' '|')"
 grep -qx 'MOWBITE_OS_TAG=t1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_PLATFORM=nx60i' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_MODEL=nx60i' /stacks/mowbite-os/.env &&
+  grep -qx 'MOWBITE_OS_CHANNEL=preview' /stacks/mowbite-os/.env &&
   grep -qx 'MOWBITE_DATUM_LAT=53.1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_DATUM_LONG=9.2' /stacks/mowbite-os/.env &&
   grep -qx 'MOWBITE_DATUM_HEIGHT=0' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_IMPORT_ROS=/vol/ros' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_IMPORT_PARAMS=/vol/params' /stacks/mowbite-os/.env &&
   grep -qx 'MOWBITE_DATA_DIR=/d/os' /stacks/mowbite-os/.env && [ -s /stacks/mowbite-os/compose.yaml ] && [ -d /stacks/mowbite-os/export ] ||
