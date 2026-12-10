@@ -1632,7 +1632,7 @@ cat >> "$STACKS/om/compose.yaml" << EOF
 EOF
 docker compose -f "$STACKS/om/compose.yaml" up -d --no-deps mosquitto pub > /dev/null 2>&1 || bad "OpenMower's broker doesn't come up in its stack"
 # the OS: healthy (MOWBITE_OS_HALT in its health's log and its own with state/os-halt: the next start in the same
-# container keeps that log), its robot_state and system.info on its own
+# container keeps that log), its robot_state, system.info and the board's sounds (given back with sound.speaker) on its own
 # broker, what it was given to import in its data_dir, its map exported (state/os-export: busy or fail). its stack's
 # broker from the registry only
 dir=$WORK/img/os
@@ -1643,7 +1643,12 @@ if [ -e /state/os-halt ]; then echo "MOWBITE_OS_HALT the board"; else { echo "$D
 while :; do
   mosquitto_sub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/request | while read -r l; do
     id=$(printf '%s' "$l" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-    mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/response -m "{\"jsonrpc\":\"2.0\",\"result\":{\"api\":87,\"name\":\"mowbite-os\",\"platform\":\"yardforce_nx60i\",\"version\":\"3ee9514\"},\"id\":\"$id\"}"
+    case $l in
+    *'"method":"sound.speaker","params":{"present":false}'*) touch /tmp/own && r='{"board_sounds":"pending"}' ;;
+    *'"method":"sound.list"'*) if [ -e /tmp/own ]; then r='{"sounds":[],"board_sounds":"own"}'; else r='{"sounds":[],"board_sounds":"quiet"}'; fi ;;
+    *) r='{"api":87,"name":"mowbite-os","platform":"yardforce_nx60i","version":"3ee9514"}' ;;
+    esac
+    mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/response -m "{\"jsonrpc\":\"2.0\",\"result\":$r,\"id\":\"$id\"}"
   done
   sleep 1
 done &
@@ -1795,6 +1800,7 @@ sleep 2
 post switch=openmower > /dev/null
 until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 300 && runs_on "$P-om" "$om_ran" &&
   ok "back on OpenMower with the OS's map" || bad "back: $(val "s.get('os')")"
+[ -z "$(val "s.get('os_sounds', '')")" ] && ok "the board's own sounds given back by the OS first" || bad "the board's sounds: $(val "s.get('os_sounds')")"
 [ "$(om_boxes)" = "$was" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os" "$P-osmqtt" | sort -u)" = false ] &&
   ok "OpenMower's containers as they were, the OS stopped" || bad "after the way back: $(os_boxes)"
 [ "$(cat "$WORK/ros/map.json")" = '{"areas":["front","os"]}' ] && [ "$(perm "$WORK/ros/map.json")" = "$map_perm" ] &&

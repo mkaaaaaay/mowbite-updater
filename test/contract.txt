@@ -83,6 +83,7 @@ form status os_models <the keys of models.txt that fit this mower, commas, or ->
 form status os_ran <container>:<its restart policy>:running|stopped ...
 form status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 form status os_safety check_failed
+form status os_sounds quiet
 form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
@@ -195,6 +196,7 @@ status os_models
 status os_ran
 status os_release
 status os_safety
+status os_sounds
 status os_stack
 status os_switch
 status parts

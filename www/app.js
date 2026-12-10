@@ -359,6 +359,7 @@ const DE = {
   "it can't take over OpenMower's map": 'es kann die Karte von OpenMower nicht übernehmen',
   'back on OpenMower, with the map from MowBite OS': 'zurück auf OpenMower, mit der Karte aus MowBite OS',
   "back on OpenMower with the map from MowBite OS, some areas couldn't be taken over": 'zurück auf OpenMower mit der Karte aus MowBite OS, manche Flächen ließen sich nicht übernehmen',
+  "The board's own sounds stay off: MowBite OS couldn't hand them back. For them, switch to MowBite OS once more, choose no speaker in its app with the mower standing still, then come back": 'Die eigenen Töne der Platine bleiben aus: MowBite OS konnte sie nicht zurückgeben. Dafür noch einmal zu MowBite OS wechseln, dort in der App bei stehendem Mäher „kein Lautsprecher“ wählen und wieder zurückkommen',
   "back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: Die Karte aus MowBite OS hätte eine Fläche mähen lassen, die nicht gemäht wird. Änderungen an der Karte unter MowBite OS fehlen darin',
   'back on OpenMower, with its own map from before the switch': 'zurück auf OpenMower, mit seiner eigenen Karte von vor dem Wechsel',
   "nothing done: it isn't possible right now": 'nicht gemacht: Das geht gerade nicht',
@@ -1296,7 +1297,7 @@ function missing() {
 // MowBite OS in OpenMower's place, on OpenMower's card. os_switch: "yes <MB> keep|drop import|kept" offered, "no <why>
 // [<MB needed> <MB there>]", "on <since>". switch_os: its step there ("os <step>") or back ("openmower <step> [map [lost]|old
 // [unsafe]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
-// check_failed: on it, its lock for driving by itself closed
+// check_failed: on it, its lock for driving by itself closed. os_sounds quiet: the board's own sounds not back from it
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');
 // a part left alone next to MowBite OS: OpenMower, what was stopped or deleted with it
@@ -1496,7 +1497,8 @@ function osPart() {
       : trWhy(OS_NOT, a);
     body = dim(tr("Switching to MowBite OS isn't possible right now: {why}.", {why: not}));
   }
-  return h('div', {class: 'os'}, h('b', null, 'MowBite OS'), last, body, failedHere('os'));
+  const quiet = S('os_sounds') === 'quiet' && h('p', {class: 'warn'}, tr("The board's own sounds stay off: MowBite OS couldn't hand them back. For them, switch to MowBite OS once more, choose no speaker in its app with the mower standing still, then come back"));
+  return h('div', {class: 'os'}, h('b', null, 'MowBite OS'), last, quiet, body, failedHere('os'));
 }
 
 function partCard(p) {

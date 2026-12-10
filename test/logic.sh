@@ -1638,7 +1638,18 @@ os_index() { :; }
 os_models_look() { mkdir -p "$OS_MODELS" && echo "nx60i nx60i svg" > "$OS_MODELS/fit" && status os_models nx60i; }
 os_kept() { [ -e /fake/os_kept ]; }
 os_info() { [ ! -e /fake/no_info ]; }
-os_rpc() { [ "$1" = setup.get ] && cat /fake/os_setup 2> /dev/null; }
+os_rpc() {
+  case $1 in
+  setup.get) cat /fake/os_setup 2> /dev/null ;;
+  sound.list) cat /fake/os_sound 2> /dev/null ;;
+  sound.speaker)
+    echo "rpc $1 $2" >> /fake/calls
+    echo '{"jsonrpc":"2.0","result":{"board_sounds":"pending"},"id":"x"}'
+    echo '{"jsonrpc":"2.0","result":{"sounds":[],"board_sounds":"own"},"id":"x"}' > /fake/os_sound
+    ;;
+  *) false ;;
+  esac
+}
 sleep() { :; }
 # (docker here is partly a function)
 timeout() {
@@ -2047,9 +2058,13 @@ chmod 640 /vol/ros/map.json
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
 echo '{"lost": []}' > /fake/os_report
+echo '{"jsonrpc":"2.0","result":{"sounds":[],"board_sounds":"quiet"},"id":"x"}' > /fake/os_sound
 : > /fake/calls
 alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om && no_notes || bad "os: not back: $(get os), $(policies)"
+[ "$(first '^rpc sound.speaker {"present":false}$')" -lt "$(first '^exec')" ] && [ -z "$(get os_sounds)" ] ||
+  bad "os: the board's own sounds not back before its export: $(grep '^rpc\|^exec' /fake/calls | tr '\n' '|'), $(get os_sounds)"
+rm -f /fake/os_sound
 [ "$(cat /vol/ros/map.json)" = '{"areas":["os"]}' ] && [ "$(stat -c %u:%g:%a /vol/ros/map.json)" = 1000:1001:640 ] || bad "os: the map not taken: $(cat /vol/ros/map.json), $(stat -c %u:%g:%a /vol/ros/map.json)"
 ! running mowbite-os && ! running mowbite-mosquitto && [ "$(get os_stack)" = mbt-os ] || bad "os: the OS not stopped"
 [ "$(first '^start omq')" -lt "$(first '^start om$')" ] && [ "$(first '^hold')" -lt "$(first '^start om$')" ] || bad "os: OpenMower before its broker or unheld"
@@ -2099,6 +2114,47 @@ for w in lost busy failed gone out inactive mowable active noreport left; do
 done
 echo '{"areas":["os"]}' > /fake/os_map
 echo '{"lost": [{"kind": "drawn"}]}' > /fake/os_report
+# the board's own sounds from the OS: nothing to do (no board_sounds, null, own, no answer), back within 60 s, said when
+# the OS turns sound.speaker away or they don't come back in time
+for w in none null own silent back refused never; do
+  (
+    echo 0 > /tmp/t
+    up() { cat /tmp/t; }
+    sleep() { echo $(($(cat /tmp/t) + $1)) > /tmp/t; }
+    l() { printf '{"jsonrpc":"2.0","result":{"sounds":[]%s},"id":"x"}\n' "$1"; }
+    os_rpc() {
+      case $1 in
+      sound.list)
+        if [ -e /tmp/own_at ] && [ "$(cat /tmp/t)" -ge "$(cat /tmp/own_at)" ]; then l ',"board_sounds":"own"'; else cat /tmp/sl 2> /dev/null; fi
+        ;;
+      sound.speaker)
+        echo "$2" >> /tmp/sc
+        if [ $w = refused ]; then echo '{"jsonrpc":"2.0","error":{"code":-32004,"message":"held"},"id":"x"}'; else l ',"board_sounds":"pending"'; fi
+        ;;
+      esac
+    }
+    rm -f /tmp/sl /tmp/sc /tmp/own_at
+    case $w in
+    none) l '' > /tmp/sl ;;
+    null) l ',"board_sounds":null' > /tmp/sl ;;
+    own) l ',"board_sounds":"own"' > /tmp/sl ;;
+    silent) ;;
+    *) l ',"board_sounds":"quiet"' > /tmp/sl ;;
+    esac
+    [ $w = back ] && echo 6 > /tmp/own_at
+    status os_sounds quiet
+    os_sounds
+    t=$(cat /tmp/t)
+    case $w in
+    none | null | own | silent) [ ! -e /tmp/sc ] && [ -z "$(get os_sounds)" ] || bad "os: sounds ($w) touched: $(cat /tmp/sc 2> /dev/null), $(get os_sounds)" ;;
+    back) [ "$(cat /tmp/sc)" = '{"present":false}' ] && [ -z "$(get os_sounds)" ] && [ "$t" -ge 6 ] && [ "$t" -lt 60 ] || bad "os: sounds not back: $(get os_sounds) at $t" ;;
+    refused) [ "$(get os_sounds)" = quiet ] && [ "$t" = 0 ] || bad "os: sound.speaker turned away not said: $(get os_sounds) at $t" ;;
+    never) [ "$(get os_sounds)" = quiet ] && [ "$t" -ge 60 ] && [ "$t" -le 62 ] || bad "os: sounds that don't come back: $(get os_sounds) at $t" ;;
+    esac
+    exit "$fails"
+  ) || fails=$?
+done
+rm -f /tmp/t /tmp/sl /tmp/sc /tmp/own_at
 # OpenMower that doesn't come back: noted, a tap goes on
 cp -p /fake/on_os /st/status
 for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done

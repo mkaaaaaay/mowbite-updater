@@ -2958,9 +2958,10 @@ os_start() {
 }
 # a container of the OS's stack by its service
 os_box() { docker ps -a --filter "label=com.docker.compose.project=$(get os_stack)" --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' 2> /dev/null | head -n1; }
-# the answer to method $1 of the OS's rpc, without blanks, or nothing within 10 s
+# the answer to method $1 of the OS's rpc (its params $2, none without), without blanks, or nothing within 10 s
 os_rpc() {
-  local m="$1" id out pid n=0
+  local m="$1" p="${2:-}" id out pid n=0
+  [ -n "$p" ] || p='{}'
   id="mowbite-updater-$$-$(now)"
   out=$(mktemp)
   set -- -h "${MQTT_HOST:-127.0.0.1}" -p "${MQTT_PORT:-1883}"
@@ -2968,7 +2969,7 @@ os_rpc() {
   timeout 15 mosquitto_sub "$@" -t rpc/response -t rpc/error -W 12 > "$out" 2> /dev/null &
   pid=$!
   sleep 1
-  timeout 10 mosquitto_pub "$@" -t rpc/request -m "{\"jsonrpc\":\"2.0\",\"method\":\"$m\",\"params\":{},\"id\":\"$id\"}" 2> /dev/null
+  timeout 10 mosquitto_pub "$@" -t rpc/request -m "{\"jsonrpc\":\"2.0\",\"method\":\"$m\",\"params\":$p,\"id\":\"$id\"}" 2> /dev/null
   while [ $n -lt 10 ] && ! grep -qF "\"$id\"" "$out"; do
     sleep 1
     n=$((n + 1))
@@ -3127,6 +3128,26 @@ os_off() {
   rm -rf "$STATE/os.new"
 }
 
+# form: status os_sounds quiet
+# the board's own sounds back from the OS (sound.speaker without a speaker) while it can still take that, before its
+# export holds it: sound.list says own within 60 s. nothing to do when it has no board_sounds (or null, own) or no
+# answer to sound.list. else a warning, the board may stay quiet (os_sounds quiet)
+os_sounds() {
+  local end
+  status os_sounds
+  case $(os_board_sounds) in "" | null | own) return 0 ;; esac
+  if os_rpc sound.speaker '{"present":false}' | grep -q '"result"'; then
+    end=$(($(up) + 60))
+    while [ "$(up)" -lt "$end" ]; do
+      [ "$(os_board_sounds)" = own ] && return 0
+      sleep 2
+    done
+  fi
+  log "os: the board's own sounds aren't back from MowBite OS, it may stay quiet"
+  status os_sounds quiet
+}
+# board_sounds of the OS's sound.list: own, quiet, pending, null, or nothing
+os_board_sounds() { os_rpc sound.list | grep -o '"board_sounds":[^,}]*' | head -n1 | sed 's/^[^:]*://; s/"//g'; }
 # the OS's map for OpenMower: exported into the stack's export folder (map.json, report.json with what OpenMower can't
 # take: lost), map then. 2 from it (the mower isn't idle): nothing changed. else (the OS doesn't run, its export fails)
 # OpenMower's data as before the way there, old
@@ -3137,6 +3158,7 @@ os_export() {
   rm -f "$dir/map.json" "$dir/report.json"
   c=$(os_box os)
   if [ -n "$c" ] && running "$c"; then
+    os_sounds
     timeout 60 docker exec "$c" mowbite-migrate export /export >> "$LOG" 2>&1
     rc=$?
     case $rc in
