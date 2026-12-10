@@ -2312,6 +2312,8 @@ OS_CALM=${UPDATER_OS_CALM:-60}
 OS_BITS=4354
 # the battery in percent it takes at least
 OS_BATTERY=50
+# seconds before the OS is asked once more when it didn't answer what's against the way back
+OS_RETRY=30
 # the firmware major OpenMower runs with (mower_comms_v2 keeps the motors off for any other), and the label the OS's
 # image says its own with
 OM_FW_MAJOR=1
@@ -2626,18 +2628,64 @@ os_look() {
 # on the OS: a safety check of its setup failed, its lock for driving on its own closed. OpenMower doesn't know that lock
 # and drives without it, the way back warns then
 os_safety() {
-  if [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ] && os_rpc setup.get | grep -qF '"why":"CHECK_FAILED"'; then
-    status os_safety check_failed
+  if [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ]; then
+    os_emergency_note "$(os_rpc system.hold)"
+    if os_rpc setup.get | grep -qF '"why":"CHECK_FAILED"'; then status os_safety check_failed; else status os_safety; fi
   else
     status os_safety
+    status os_emergency
   fi
+}
+# form: status os_emergency <unix s since when it stands unbroken> <OS_STUCK>
+# an emergency on the OS from its answer to system.hold $1: the time it was first seen kept while it stands, gone with
+# an answer without it, kept without an answer
+os_emergency_note() {
+  case $1 in
+  *'"emergency_reason":'[1-9]*) [ -n "$(get os_emergency)" ] || status os_emergency "$(now)" "$OS_STUCK" ;;
+  *'"result":'*) status os_emergency ;;
+  esac
+}
+# what the OS says against the way back, from alarm.get and system.hold (asked once more after OS_RETRY s when neither
+# answers): its alarm on, the mower moved or taken (alarm), a hold that still runs (held), an emergency (emergency, with
+# anyway $1 only once it stood OS_STUCK s unbroken: it can't be reset there). what it doesn't answer or know: nothing
+os_guard() {
+  local a h u since
+  a=$(os_rpc alarm.get)
+  h=$(os_rpc system.hold)
+  if [ -z "$a$h" ]; then
+    sleep "$OS_RETRY"
+    a=$(os_rpc alarm.get)
+    h=$(os_rpc system.hold)
+  fi
+  os_emergency_note "$h"
+  if printf '%s' "$a" | grep -Eq '"result":\{.*"state":"(moved|taken)"'; then
+    log "os: MowBite OS's alarm is on (the mower was moved or taken), it stays"
+    outcome os error alarm
+    return 1
+  fi
+  u=$(printf '%s' "$h" | sed -n 's/.*"result":{.*"hold_until":\([0-9]*\).*/\1/p')
+  if [ -n "$u" ] && [ "$u" -gt "$(now)" ]; then
+    log "os: MowBite OS is held until $u, it stays"
+    outcome os error held "$u"
+    return 1
+  fi
+  case $h in *'"emergency_reason":'[1-9]*) ;; *) return 0 ;; esac
+  since=$(get os_emergency | cut -d' ' -f1)
+  if [ "$1" = anyway ] && [ $(($(now) - since)) -ge "$OS_STUCK" ]; then
+    log "os: back with MowBite OS's emergency, it stands since $since and couldn't be reset there"
+    return 0
+  fi
+  log "os: MowBite OS has an emergency, it stays"
+  outcome os error emergency "$since"
+  return 1
 }
 
 # form: status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map|old [lost]
-# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted
-# a tap on its card: to MowBite OS (os) or back to OpenMower (openmower)
+# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
+# a tap on its card: to MowBite OS (os) or back to OpenMower (openmower, anyway: with an emergency on the OS that
+# can't be reset)
 os_switch() {
-  if [ "$1" = os ]; then os_there; else os_back; fi
+  if [ "$1" = os ]; then os_there; else os_back "$1"; fi
   status progress
 }
 # form: status switch_os os pull|stop|drop|start|wait
@@ -2713,6 +2761,9 @@ os_back() {
     if [ -n "$c" ] && running "$c" && ! docked; then
       log "os: the mower isn't idle in the dock, MowBite OS stays"
       outcome os error not_docked
+      return 1
+    fi
+    if [ -n "$c" ] && running "$c" && ! os_guard "${1:-}"; then
       return 1
     fi
     if [ -n "$(get os_drop)" ] && ! in_registry "$(get os_drop | cut -d' ' -f1)"; then
@@ -3124,7 +3175,7 @@ os_off() {
   local p
   for p in $(noted); do exists "$(box "$p")" && status "gone_$p"; done
   exists "$OM" && status gone_openmower
-  for p in switch_os os_ran os_drop os_image os_env os_data os_safety; do status "$p"; done
+  for p in switch_os os_ran os_drop os_image os_env os_data os_safety os_emergency; do status "$p"; done
   rm -rf "$STATE/os.new"
 }
 
@@ -4471,7 +4522,7 @@ while :; do
       # (OpenMower without a copy of the version that runs, checked by the interface: only one that's offered)
       nokeep) [ "$(kind "$a")" = openmower ] && ! os_busy && nokeep=1 ;;
       # (to MowBite OS or back, checked by the interface: only what its status offers)
-      switch) case $a in os | openmower) switch=$a ;; esac ;;
+      switch) case $a in os | openmower | anyway) switch=$a ;; esac ;;
       back)
         if os_parked "$a"; then
           outcome "$a" error os

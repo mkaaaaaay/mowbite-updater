@@ -195,6 +195,13 @@ const DE = {
     'noch nicht bestätigt: Die neue Version hat nicht wie erwartet geantwortet, während der Mäher nicht bereit war, deshalb wurde nichts neu gestartet. Der nächste Lauf sieht noch einmal nach',
   'not updated: {name} is stopped right now': 'nicht aktualisiert: {name} ist gerade gestoppt',
   'stopped, it stays stopped as it was': 'gestoppt, er bleibt gestoppt, wie er war',
+  "not done: MowBite OS's alarm is on, the mower was moved or taken. Turn it off in MowBite OS first.": 'nicht gemacht: Der Alarm in MowBite OS ist an, der Mäher wurde bewegt oder weggenommen. Zuerst dort ausschalten.',
+  "not done: MowBite OS is held for an update until {when}. Tap again after that.": 'nicht gemacht: MowBite OS ist bis {when} für ein Update angehalten. Danach noch einmal tippen.',
+  "not done: emergency stop on MowBite OS. Reset it there first.": 'nicht gemacht: Notaus in MowBite OS. Zuerst dort zurücksetzen.',
+  "Emergency stop on MowBite OS: the way back waits until it is reset there.": 'Notaus in MowBite OS: Der Weg zurück wartet, bis er dort zurückgesetzt ist.',
+  "The emergency stop on MowBite OS couldn't be reset for {min} min. OpenMower resets it when it starts. If a stop button is still pressed or the mower is lifted, it stays.": 'Der Notaus in MowBite OS ließ sich seit {min} min nicht zurücksetzen. OpenMower setzt ihn beim Start zurück. Ist noch eine Stopptaste gedrückt oder der Mäher angehoben, bleibt er bestehen.',
+  "Back anyway": 'Trotzdem zurück',
+  "Really go back with the emergency stop?": 'Wirklich mit dem Notaus zurück?',
   "not done: the mower wasn't ready in the dock. Tap again when it's there.": 'nicht gemacht: Der Mäher stand nicht bereit im Dock. Noch einmal tippen, wenn er dort steht.',
   "not done: the mower wasn't ready in the dock": 'nicht gemacht: Der Mäher stand nicht bereit im Dock',
   'not done: the schedule starts the mower {when}, OpenMower is left alone until then':
@@ -1297,7 +1304,7 @@ function missing() {
 // MowBite OS in OpenMower's place, on OpenMower's card. os_switch: "yes <MB> keep|drop import|kept" offered, "no <why>
 // [<MB needed> <MB there>]", "on <since>". switch_os: its step there ("os <step>") or back ("openmower <step> [map [lost]|old
 // [unsafe]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
-// check_failed: on it, its lock for driving by itself closed. os_sounds quiet: the board's own sounds not back from it
+// check_failed: on it, its lock for driving by itself closed. os_emergency: an emergency on it. os_sounds quiet: the board's own sounds not back from it
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');
 // a part left alone next to MowBite OS: OpenMower, what was stopped or deleted with it
@@ -1449,11 +1456,23 @@ function osResult() {
     case 'error':
       if (a === 'schedule') return ok(tr('not done: the schedule starts the mower {when}, OpenMower is left alone until then', {when: when(b)}));
       if (a === 'not_docked') return warn(tr("not done: the mower wasn't ready in the dock. Tap again when it's there."));
+      if (a === 'alarm') return warn(tr("not done: MowBite OS's alarm is on, the mower was moved or taken. Turn it off in MowBite OS first."));
+      if (a === 'held') return warn(tr("not done: MowBite OS is held for an update until {when}. Tap again after that.", {when: when(b)}));
+      if (a === 'emergency') return warn(tr("not done: emergency stop on MowBite OS. Reset it there first."));
       if (a === 'battery') return warn(tr("not done: the battery is under {min} %. Tap again once it's charged.", {min: b}));
       return {text: OS_ERRORS[a] ? tr(OS_ERRORS[a]) : tr('failed ({why})', {why: a || '?'}), level: a === 'back' || a === 'stop' ? 'error' : 'warn'};
     default:
       return null;
   }
+}
+// an emergency on MowBite OS ("os_emergency <since> <seconds>"): the way back waits for it, after those seconds
+// unbroken it may go anyway
+function osEmergency(go) {
+  const [since, stuck] = S('os_emergency').split(' ').map(Number);
+  if (!since) return [];
+  const min = Math.floor((Date.now() / 1000 - since) / 60);
+  if (!(min * 60 >= stuck)) return [h('p', {class: 'warn'}, tr("Emergency stop on MowBite OS: the way back waits until it is reset there."))];
+  return [h('p', {class: 'warn'}, tr("The emergency stop on MowBite OS couldn't be reset for {min} min. OpenMower resets it when it starts. If a stop button is still pressed or the mower is lifted, it stays.", {min})), go('switch:anyway', 'Back anyway', 'Really go back with the emergency stop?', 'switch=anyway')];
 }
 // for the top when it went wrong: OpenMower not back (red), MowBite OS that didn't run lately (yellow)
 function osTrouble() {
@@ -1484,7 +1503,8 @@ function osPart() {
       S('os_drop') && dim(tr("OpenMower's version is downloaded again, that needs the internet.")),
       S('os_safety') === 'check_failed' && h('p', {class: 'error'},
         tr("A safety check in MowBite OS's setup failed, so it won't drive on its own. OpenMower doesn't know this check and will mow again without it.")),
-      go('switch:openmower', 'Back to OpenMower', 'Really go back?', 'switch=openmower')];
+      go('switch:openmower', 'Back to OpenMower', 'Really go back?', 'switch=openmower'),
+      ...osEmergency(go)];
   } else if (offer === 'yes') {
     body = [dim(tr("MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower comes back as it was.")),
       dim(tr(c === 'kept' ? "MowBite OS starts with its own map and settings from the last time it ran, not with OpenMower's current ones." : "MowBite OS takes over OpenMower's map and mower_params.yaml.")),
