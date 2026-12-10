@@ -1641,6 +1641,7 @@ os_info() { [ ! -e /fake/no_info ]; }
 os_rpc() {
   case $1 in
   setup.get) cat /fake/os_setup 2> /dev/null ;;
+  alarm.get | system.hold) echo "rpc $1" >> /fake/calls; cat "/fake/os_$1" 2> /dev/null ;;
   sound.list) cat /fake/os_sound 2> /dev/null ;;
   sound.speaker)
     echo "rpc $1 $2" >> /fake/calls
@@ -2155,6 +2156,75 @@ for w in none null own silent back refused never; do
   ) || fails=$?
 done
 rm -f /tmp/t /tmp/sl /tmp/sc /tmp/own_at
+# what the OS says against the way back: its alarm on (moved, taken) and a hold that still runs turn it away, a hold
+# that ran out not; an emergency turns it away, with anyway too until it stood OS_STUCK s unbroken; an OS that answers
+# neither (asked twice) or doesn't know them doesn't
+OS_RETRY=0
+r() { printf '{"jsonrpc":"2.0","result":%s,"id":"x"}\n' "$1"; }
+for w in moved taken held ran emergency young stuck plain mute unknown; do
+  cp -p /fake/on_os /st/status
+  rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
+  for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
+  for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
+  echo 0 > /fake/export
+  echo '{"areas":["os"]}' > /fake/os_map
+  echo '{"lost": []}' > /fake/os_report
+  r '{"state":"none"}' > /fake/os_alarm.get
+  r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
+  how=openmower
+  case $w in
+  moved | taken) r "{\"state\":\"$w\",\"since\":1}" > /fake/os_alarm.get ;;
+  held) r "{\"hold_until\":$(($(now) + 600)),\"emergency_reason\":0}" > /fake/os_system.hold ;;
+  ran) r "{\"hold_until\":$(($(now) - 5)),\"emergency_reason\":0}" > /fake/os_system.hold ;;
+  emergency) r '{"hold_until":0,"emergency_reason":8}' > /fake/os_system.hold ;;
+  young | stuck | plain)
+    r '{"hold_until":0,"emergency_reason":8}' > /fake/os_system.hold
+    status os_emergency "$(($(now) - $([ $w = young ] && echo 500 || echo 700)))" 600
+    [ $w = plain ] || how=anyway
+    ;;
+  mute) rm /fake/os_alarm.get /fake/os_system.hold ;;
+  unknown) echo '{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":"x"}' | tee /fake/os_alarm.get > /fake/os_system.hold ;;
+  esac
+  : > /fake/calls
+  alone os os_switch $how
+  case $w in
+  moved | taken | held | emergency | young | plain)
+    want=$w
+    case $w in moved | taken) want=alarm ;; young | plain) want=emergency ;; esac
+    [ "$(get os | cut -d' ' -f1,2)" = "error $want" ] && running mowbite-os && [ -z "$(get switch_os)" ] && ! called '^exec' ||
+      bad "os: back with $w on the OS: $(get os), $(get switch_os)"
+    ;;
+  *)
+    [ "$(get os | cut -d' ' -f1)" = back ] && on_om && [ -z "$(get os_emergency)" ] || bad "os: not back with $w: $(get os), $(get os_emergency)"
+    [ $w != mute ] || [ "$(grep -c '^rpc alarm.get' /fake/calls)" = 2 ] || bad "os: an OS without an answer not asked twice: $(grep -c '^rpc alarm.get' /fake/calls)"
+    ;;
+  esac
+  [ $w != emergency ] || { [ -n "$(get os_emergency)" ] && [ "$(get os | cut -d' ' -f3)" = "$(get os_emergency | cut -d' ' -f1)" ]; } ||
+    bad "os: the emergency's time not noted: $(get os), $(get os_emergency)"
+done
+# its time kept while it stands (an OS without an answer keeps it), gone with an answer without it; back anyway only
+# through the interface once it stood long enough
+cp -p /fake/on_os /st/status
+for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
+r '{"hold_until":0,"emergency_reason":8}' > /fake/os_system.hold
+status os_emergency 100 600
+os_safety
+[ "$(get os_emergency)" = "100 600" ] || bad "os: the emergency's first time not kept: $(get os_emergency)"
+rm /fake/os_system.hold
+os_safety
+[ "$(get os_emergency)" = "100 600" ] || bad "os: the emergency's time gone without an answer: $(get os_emergency)"
+r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
+os_safety
+[ -z "$(get os_emergency)" ] || bad "os: an emergency kept after it was reset: $(get os_emergency)"
+# (the interface on the clock as it is)
+for t in 500 700; do
+  rm -f "$REQ"
+  status os_emergency "$(($(date +%s) - t))" 600
+  cgi switch=anyway
+  if [ $t = 700 ]; then grep -qx 'switch anyway' "$REQ" 2> /dev/null || bad "cgi: back anyway not taken"; else [ ! -s "$REQ" ] || bad "cgi: back anyway after $t s"; fi
+done
+rm -f "$REQ" /fake/os_alarm.get /fake/os_system.hold
+status os_emergency
 # OpenMower that doesn't come back: noted, a tap goes on
 cp -p /fake/on_os /st/status
 for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done

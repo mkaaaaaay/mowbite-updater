@@ -60,6 +60,8 @@ LOG=$STATE/log
 REQ=$STATE/request
 # the data kept before updates, on the mower only (mower_params.yaml has the ntrip login)
 DATA=$STATE/data
+# seconds an emergency on MowBite OS stands unbroken before the way back may go anyway: it can't be reset there
+OS_STUCK=600
 
 now() { date +%s; }
 up() { cut -d. -f1 /proc/uptime; }

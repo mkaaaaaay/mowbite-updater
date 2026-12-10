@@ -72,11 +72,12 @@ form status nokeep_openmower rm|drop|new|back <new tag> <the one before by diges
 form status openmower_missing <tries> <next try, unix s, or -> <new|back, what it downloads> <the new version> <the one before by its digest> <the tag it ran under> <its stack's folder, or ->
 form status openmower_nokeep no prev|env|registry|holders|room <MB needed> <MB there>|box <container>|base <part>|github <part>
 form status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or ->
-form status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted
+form status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
 form status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map|old [lost]
 form status os_data <the folder of OpenMower's data kept before>
 form status os_deletes <the images deleted with OpenMower with drop, a tag or a short id each>
 form status os_drop <OpenMower by its digest> <its tag> <the images deleted> ...
+form status os_emergency <unix s since when it stands unbroken> <OS_STUCK>
 form status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
 form status os_image <image> <its id, or -> <MB free it needs> import|kept
 form status os_models <the keys of models.txt that fit this mower, commas, or ->
@@ -120,6 +121,7 @@ request now=* | back=*
 request room
 request self
 request sound
+request switch=anyway
 request switch=openmower
 request switch=os
 setting <part>
@@ -190,6 +192,7 @@ status openmowerapp_name
 status os_data
 status os_deletes
 status os_drop
+status os_emergency
 status os_env
 status os_image
 status os_models
