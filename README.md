@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/status-beta-d4ac4a" alt="Status: beta">
   <img src="https://img.shields.io/badge/Docker-Compose-5b9df0" alt="Docker Compose">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-4cbf72" alt="License: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4cbf72" alt="License: AGPL-3.0"></a>
   <a href="https://discord.gg/VpPFRx9Ce4"><img src="https://img.shields.io/badge/Discord-MowBite-5865f2?logo=discord&logoColor=white" alt="MowBite Discord"></a>
 </p>
 
@@ -281,5 +281,9 @@ network.
 
 Copyright 2026 mkay
 
-[GPL-3.0](LICENSE): you may use, change and pass on MowBite Updater. What you pass on, changed or not, stays under the
-GPL-3.0 and comes with its source. MowBite Updater comes without any warranty.
+[GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-only), see
+[LICENSE](LICENSE). You may use, change and pass on MowBite Updater, also commercially, as long as what you pass on or
+offer over a network stays under the same license with its source. For terms other than the AGPL a separate license
+is available from the licensor, for contact see the profile of [mkaaaaaay](https://github.com/mkaaaaaay). With a
+contribution you give the licensor the right to use it under any terms as well, commercial ones too, and you confirm
+that you may do so. MowBite Updater comes without any warranty.
