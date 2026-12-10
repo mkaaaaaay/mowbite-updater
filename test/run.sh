@@ -1810,14 +1810,14 @@ look_os "endswith(' keep kept')" && ok "offered again, with the OS's data from b
   bad "the offer afterwards: $(val "s.get('os_switch')")"
 
 # (counted once a day with its id kept, which shows nowhere else)
-cid=$(cat "$STATE/count_id" 2> /dev/null)
+cid=$(docker exec "$P-updater" cat "$STATE/count_id" 2> /dev/null)
 n=$(grep -c . "$WORK/feed/count" 2> /dev/null)
 [ ${#cid} = 32 ] && [ "${n:-0}" -ge 1 ] && [ "${n:-0}" -le 2 ] &&
   grep -q "^{\"id\":\"$cid\",\"system\":\"openmower\",\"platform\":\"[^\"]*\",\"version\":\"[^\"]*\",\"channel\":\"[a-z]*\"}\$" "$WORK/feed/count" &&
-  ! grep -rqF "$cid" "$STATE/log" "$STATE/status" && ! st | grep -qF "$cid" &&
+  ! docker exec "$P-updater" grep -rqF "$cid" "$STATE/log" "$STATE/status" && ! st | grep -qF "$cid" &&
   ok "counted once a day, its id nowhere else" || bad "the count: $n, $(head -c 300 "$WORK/feed/count" 2> /dev/null)"
-[ "$(post conf "count 0")" = ok ] && [ "$(val "c.get('count')")" = 0 ] && [ ! -e "$STATE/count_id" ] &&
-  ok "not counted on the owner's word, its id deleted" || bad "count 0: $(val "c.get('count')"), id $(cat "$STATE/count_id" 2> /dev/null)"
+[ "$(post conf "count 0")" = ok ] && [ "$(val "c.get('count')")" = 0 ] && ! docker exec "$P-updater" test -e "$STATE/count_id" &&
+  ok "not counted on the owner's word, its id deleted" || bad "count 0: $(val "c.get('count')")"
 
 say "done"
 finished=1
