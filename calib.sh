@@ -95,10 +95,11 @@ path_of() {
     printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_]+$' && echo "$block/$1"
   fi
 }
-# the kind of a value: number, bool, text (not a word yaml reads as something else), nothing for others. one in the file
-# (old) may be true or false in capitals too, a text in quotes too
+# the kind of a value: number (none with a zero in front, yaml reads that as octal or a text), bool, text (not a word
+# yaml reads as something else), nothing for others. one in the file (old) may be any number, true or false in capitals
+# too, a text in quotes too
 kind_of() {
-  if printf '%s' "$1" | grep -Eq '^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$'; then
+  if printf '%s' "$1" | grep -Eq "^-?(0|[1-9][0-9]*)(\.[0-9]+)?\$${2:+|^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?\$}"; then
     echo number
   elif printf '%s' "$1" | grep -Eq "^(true|false${2:+|True|False|TRUE|FALSE})\$"; then
     echo bool

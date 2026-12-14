@@ -319,6 +319,25 @@ done
 [ "$(PATH=/fake/clock_back:$PATH sh /r/calib.sh back m.yaml | cut -d' ' -f1)" = back ] && grep -q 'ticks_per_m: 1200' /p/m.yaml ||
   bad "calib: not back to the one before the last write: $(grep ticks /p/m.yaml), $(echo /p/*)"
 rm -rf /p /fake/clock_back
+# a calibration's numbers as yaml reads them too: none with a zero in front (octal or a text there), none longer than
+# six digits before and after the point. one like that in the file can still be changed
+for v in 'll/services/diff_drive/ticks_per_m 0100' 'll/services/diff_drive/ticks_per_m 0900' 'll/services/diff_drive/ticks_per_m 01000' \
+  'xbot_positioning/antenna_offset_x -00.3' 'xbot_positioning/antenna_offset_x 00.3' 'll/services/diff_drive/wheel_distance_m 0.2345678' \
+  'll/services/diff_drive/ticks_per_m 1000.0000001' 'll/services/diff_drive/ticks_per_m 1e3'; do
+  ! echo "$v" | calib_valid > /dev/null || bad "calib: taken as a number: $v"
+done
+for v in 'll/services/diff_drive/ticks_per_m 100' 'll/services/diff_drive/ticks_per_m 1000.5' 'xbot_positioning/antenna_offset_x -0.12' \
+  'xbot_positioning/antenna_offset_x 0' 'xbot_positioning/antenna_offset_x -0.0' 'll/services/diff_drive/wheel_distance_m 0.361234'; do
+  [ "$(echo "$v" | calib_valid)" = "$v" ] || bad "calib: not taken: $v"
+done
+mkdir -p /p
+printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 0100\n' > /p/m.yaml
+for v in 0200 0900 -01 00.5; do
+  [ "$(sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m $v)" = "refused not_a_value ll/services/diff_drive/ticks_per_m" ] && grep -q 'ticks_per_m: 0100$' /p/m.yaml ||
+    bad "calib: $v written: $(grep ticks /p/m.yaml)"
+done
+sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m 1200 > /dev/null && grep -q 'ticks_per_m: 1200$' /p/m.yaml || bad "calib: a number with a zero in front can't be changed"
+rm -rf /p
 # --- the sound settings: true or false and a text, the block made, the rest of the file byte for byte ---
 mkdir -p /p
 printf '# made-up\nll:\n  board: "YardForce"\n  services:\n    gps:\n      baud_rate: 921600   # its own\nmower_logic:\n  a: 1' > /p/m.yaml
