@@ -2036,7 +2036,13 @@ echo "os_model nx60i" > "$CONF"
 # picture each, for the page
 (
   eval "$(sed -n '/^os_index() {/,/^}/p; /^os_channel() {/,/^}/p; /^os_models_look() {/,/^}/p' /r/updater.sh)"
-  wget() { for u; do :; done; cat "/fake/rel/${u#*/releases/download/}" 2> /dev/null; }
+  # (cut: a download that breaks off, wget says so)
+  wget() {
+    for u; do :; done
+    u=/fake/rel/${u#*/releases/download/}
+    [ ! -e /fake/rel/cut ] || { head -c 40 "$u" 2> /dev/null; return 1; }
+    cat "$u" 2> /dev/null
+  }
   ssh-keygen -q -t ed25519 -N '' -f /tmp/k > /dev/null
   printf 'mowbite namespaces="mowbite-index" %s\n' "$(cut -d' ' -f1,2 /tmp/k.pub)" > /tmp/signers
   OS_SIGNERS=/tmp/signers
@@ -2117,6 +2123,34 @@ TXT
   os_models_look
   [ "$(get os_models)" = nx60i,openmower-v2,yf_nx60i ] && [ "$(os_fit openmower-v2)" = nx60i ] && [ "$(os_fit yf_nx60i)" = yardforce_nx60i ] && ! os_fit sa650 > /dev/null ||
     bad "os: not the models that fit: $(get os_models), $(tr '\n' ' ' < "$OS_MODELS/fit")"
+  # (a download cut short isn't the file: not taken and not kept for its release)
+  rm -rf "$OS_MODELS"
+  : > /fake/rel/cut
+  os_models_look
+  [ "$(get os_models)" = - ] && [ ! -e "$OS_MODELS/release" ] || bad "os: models from a download cut short: $(get os_models)"
+  rm /fake/rel/cut
+  os_models_look
+  [ "$(get os_models)" = nx60i,openmower-v2,yf_nx60i ] || bad "os: no models after a download cut short: $(get os_models)"
+  # the two files as the signed index names them (models_txt_sha256, models_json_sha256, its lines written without
+  # spaces too): another one isn't used and nothing fits, also one kept from before. an index without them as before
+  idx() {
+    printf '{"bundles":[\n{"component":"os","channel":"stable","serial":7,"release":"os-222222222222","platforms":["nx60i","yardforce_nx60i"],"image":"r/os:b-arm64@sha256:%s"%s}\n]}\n' "$D" "$1" > /fake/rel/index/index.json
+    rm -f /fake/rel/index/index.json.sig
+    ssh-keygen -Y sign -q -f /tmp/k -n mowbite-index /fake/rel/index/index.json
+    os_index
+    os_models_look
+  }
+  ts=$(sha256sum < $r/models.txt | cut -c1-64)
+  js=$(sha256sum < $r/models.json | cut -c1-64)
+  idx ",\"models_txt_sha256\":\"$ts\",\"models_json_sha256\":\"$js\""
+  [ "$(get os_release | cut -d' ' -f1)" = os-222222222222 ] && [ "$(get os_models)" = nx60i,openmower-v2,yf_nx60i ] ||
+    bad "os: its models with the sums its index names: $(get os_release), $(get os_models)"
+  for x in ",\"models_txt_sha256\":\"$ts\",\"models_json_sha256\":\"$ts\"" ",\"models_txt_sha256\":\"$js\"" ",\"models_json_sha256\":\"abc\""; do
+    idx "$x"
+    [ "$(get os_models)" = - ] && ! os_fit nx60i > /dev/null && [ ! -e "$OS_MODELS/models.txt" ] || bad "os: models that aren't the ones its index names ($x): $(get os_models)"
+  done
+  idx ""
+  [ "$(get os_models)" = nx60i,openmower-v2,yf_nx60i ] || bad "os: no models with an index that names no sums: $(get os_models)"
   # (the page: their entries as they are, a picture by its type and nothing it runs)
   out=$(REQUEST_METHOD=GET QUERY_STRING=models sh /fake/cgi 2> /dev/null | tr -d '\r')
   [ "$out" = "$(printf 'Content-Type: application/json\nCache-Control: no-store\n\n{"release":"os-222222222222","models":{%s,%s,%s}}' "$(j nx60i image/svg+xml nx60i.svg)" "$(j openmower-v2 image/png openmower-v2.png)" "$(j yf_nx60i image/svg+xml yf_nx60i.svg)")" ] ||

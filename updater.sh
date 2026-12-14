@@ -2346,7 +2346,8 @@ OS_SIGNERS=${MOWBITE_OS_SIGNERS:-/os.allowed_signers}
 # the OS's release offered, from the index of the releases (index.json, signed for mowbite-index, a bundle a line): the
 # one the os line names, else the stable one with the highest serial. only the os's with an image in OS_REPO by its
 # digest and its platforms. none with os none, or when the index can't be had, read or trusted. its channel in
-# os.index/channel
+# os.index/channel, the sha256 of its models.txt and models.json as the index names them in os.index/sums ("<txt>
+# <json>", - for one it doesn't name, bad for one that's no sha256)
 os_index() {
   local d="$STATE/os.index" pin r=
   pin=$(conf os "")
@@ -2361,6 +2362,10 @@ os_index() {
         sub(/^"[^"]*": *"/, "", m)
         return substr(m, 1, length(m) - 1)
       }
+      function sum(k, v) {
+        v = str(k)
+        return v == "" ? "-" : v ~ /^[0-9a-f]+$/ && length(v) == 64 ? v : "bad"
+      }
       /^ *\{"component": *"os"/ && match($0, /"platforms": *\[[^]]*\]/) {
         pl = substr($0, RSTART, RLENGTH)
         sub(/^[^[]*\[/, "", pl)
@@ -2372,11 +2377,14 @@ os_index() {
         sub(/^[^:]*: */, "", ser)
         if (rel !~ /^os-[0-9a-f]+$/ || length(rel) != 15 || ser == "" || pl !~ /^[a-z0-9_-]+(,[a-z0-9_-]+)*$/) next
         if (index(img, repo) != 1 || substr(img, length(repo) + 1) !~ /^[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]+$/) next
-        if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) { best = ser + 0; out = rel " " img " " pl; ch = str("channel") }
+        if (pin != "" ? rel == pin : str("channel") == "stable" && ser + 0 > best) {
+          best = ser + 0; out = rel " " img " " pl; ch = str("channel")
+          sums = sum("models_txt_sha256") " " sum("models_json_sha256")
+        }
       }
-      END { if (out != "") print out; print ch }' "$d/index.json")
+      END { if (out != "") print out; print ch; print sums }' "$d/index.json")
   fi
-  { printf '%s\n' "$r" | sed -n 2p > "$d/channel"; } 2> /dev/null
+  { printf '%s\n' "$r" | sed -n 2p > "$d/channel" && printf '%s\n' "$r" | sed -n 3p > "$d/sums"; } 2> /dev/null
   # shellcheck disable=SC2046
   status os_release $(printf '%s\n' "$r" | head -n1)
 }
@@ -2388,10 +2396,13 @@ os_channel() {
 }
 # the image of the OS's release offered
 os_ref() { get os_release | cut -d' ' -f2 | grep .; }
-# file $2 of the OS's release $1 into $3, $4 bytes at most
+# file $2 of the OS's release $1 into $3, $4 bytes at most, all of it: none left when wget says it broke off
 os_get() {
-  wget -q -T 15 -O - "$OS_RELEASES/releases/download/$1/$2" 2> /dev/null | head -c $(($4 + 1)) > "$3" && [ -s "$3" ] &&
-    [ "$(wc -c < "$3")" -le "$4" ]
+  rm -f "$3.cut"
+  { wget -q -T 15 -O - "$OS_RELEASES/releases/download/$1/$2" 2> /dev/null || : > "$3.cut"; } | head -c $(($4 + 1)) > "$3"
+  if [ ! -e "$3.cut" ] && [ -s "$3" ] && [ "$(wc -c < "$3")" -le "$4" ]; then return 0; fi
+  rm -f "$3" "$3.cut"
+  return 1
 }
 # this mower's value of each field models.txt $1 names, "<field> <value>": OpenMower's .env keys (HARDWARE_PLATFORM)
 # the way compose reads them, mower_params.yaml's paths with / (ll/board) the way calib.sh reads them
@@ -2409,7 +2420,8 @@ os_facts() {
 # form: status os_models <the keys of models.txt that fit this mower, commas, or ->
 # the models of the OS's release that fit this mower, each with its picture there and checked, into OS_MODELS (fit:
 # "<key> <platform> <png|svg>" a line). a line of models.txt fits when each of its fields has this mower's value (one of
-# its values, commas), platform= is one of the release's and confirm=owner: one it can't read doesn't fit
+# its values, commas), platform= is one of the release's and confirm=owner: one it can't read doesn't fit. models.txt
+# and models.json only as the signed index names them, when it does (os.index/sums): with another one nothing fits
 os_models_look() {
   local d="$OS_MODELS" k p l t sum bytes ext all=0
   # shellcheck disable=SC2046
@@ -2427,6 +2439,15 @@ os_models_look() {
     fi
     echo "$1" > "$d/release"
   fi
+  # (also the ones kept from a look before)
+  { read -r t sum < "$STATE/os.index/sums"; } 2> /dev/null
+  for l in "models.txt ${t:--}" "models.json ${sum:--}"; do
+    [ "${l#* }" = - ] || [ "$({ sha256sum < "$d/${l%% *}"; } 2> /dev/null | cut -d' ' -f1)" = "${l#* }" ] && continue
+    log "os: ${l%% *} of $1 isn't the one its index names, not used"
+    rm -rf "$d"
+    status os_models -
+    return 1
+  done
   os_facts "$d/models.txt" > "$d/facts"
   awk -v plat=",$3," '
     FILENAME == ARGV[1] { v[$1] = substr($0, length($1) + 2); next }
