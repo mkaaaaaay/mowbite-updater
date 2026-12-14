@@ -161,6 +161,9 @@ compose)
   for a; do :; done
   [ "$a" = svc ] || exit 1
   [ -e $F/compose_fail ] && exit 1
+  # (an up cut short while it makes it anew: no container under its name, there again with the next one)
+  [ -e $F/compose_drop ] && { mv $F/c/me $F/c/was; mv $F/compose_drop $F/dropped; exit 1; }
+  [ -d $F/c/me ] || mv $F/c/was $F/c/me
   r=$(cat $F/c/me/ref)
   id_of "$r" > $F/c/me/image
   [ -e $F/norestart ] || start me
@@ -330,6 +333,17 @@ for v in 'll/services/diff_drive/ticks_per_m 100' 'll/services/diff_drive/ticks_
   'xbot_positioning/antenna_offset_x 0' 'xbot_positioning/antenna_offset_x -0.0' 'll/services/diff_drive/wheel_distance_m 0.361234'; do
   [ "$(echo "$v" | calib_valid)" = "$v" ] || bad "calib: not taken: $v"
 done
+# a value of more than one line is none, whatever one of its lines looks like
+two=$(printf 'edge\nx y')
+! valid "$two" "$TAG" || bad "valid: a value of two lines taken"
+valid edge "$TAG" || bad "valid: edge not taken"
+mkdir -p /p
+printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n      wheel_distance_m: 0.3\n' > /p/m.yaml
+out=$(sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m "$(printf '5\n7 x')" ll/services/diff_drive/wheel_distance_m 0.4 2>&1)
+case $out in refused*) ;; *) bad "calib: a value of two lines not refused: $out" ;; esac
+grep -q 'ticks_per_m: 1000' /p/m.yaml && grep -q 'wheel_distance_m: 0.3' /p/m.yaml && [ -z "$(find /p -mindepth 1 ! -name m.yaml)" ] ||
+  bad "calib: the file changed with a value of two lines: $(cat /p/m.yaml), $(echo /p/* /p/.[!.]*)"
+rm -rf /p
 mkdir -p /p
 printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 0100\n' > /p/m.yaml
 for v in 0200 0900 -01 00.5; do
@@ -856,7 +870,7 @@ if [ "$only" != data ] && [ "$only" != nokeep ] && [ "$only" != os ]; then
 # second (at=), its page answers (page) until a second (until=))
 selfrun() {
   echo 0 > /fake/clock
-  rm -f /fake/starts /fake/page /fake/page_until /fake/crashloop /fake/compose_fail /fake/norestart /fake/start_at /st/status /st/log
+  rm -f /fake/starts /fake/page /fake/page_until /fake/crashloop /fake/compose_fail /fake/compose_drop /fake/dropped /fake/norestart /fake/start_at /st/status /st/log
   box_at me sha256:old r/updater:latest
   printf 'r/updater:latest sha256:new r/updater@sha256:dnew\nr/updater:previous sha256:old r/updater@sha256:dold\n' > /fake/refs
   for o in "$@"; do
@@ -887,6 +901,11 @@ back || bad "not started anew, but it stays"
 selfrun starts page compose_fail
 back && [ -z "$(get updater_failed)" ] && grep -q "couldn't be started" /st/log && [ "$(grep -c '^compose' /fake/calls)" = 2 ] ||
   bad "compose failed: left out $(get updater_failed), the one before not started again"
+grep -q "the one before couldn't be started either" /st/log || bad "compose failed twice, nothing said of the way back"
+# (its stack as it was before the first up: asked again there'd be none)
+selfrun starts page compose_drop
+back && [ -d /fake/c/me ] && [ "$(grep -c '^compose -p proj --project-directory /stk -f /stk/compose.yaml up ' /fake/calls)" = 2 ] &&
+  ! grep -q "started either" /st/log || bad "no container while it's made anew: the one before not started in its stack: $(grep '^compose' /fake/calls | tr '\n' '|')"
 selfrun page at=170
 stays || bad "started within three minutes, then 45 s on that start, but it went back"
 selfrun page at=185
@@ -1641,6 +1660,20 @@ rm /fake/external
 (real && update_openmower)
 [ "$(get planner | cut -d' ' -f1)" = updated ] && [ "$(first 'compose om up -d')" -lt "$(first 'compose pl .* build svc')" ] ||
   bad "first: built first without OM_PLANNER=external: $(grep '^compose' /fake/calls | tr '\n' '|')"
+# its VERSION read once: one that can't be read a moment later isn't taken for edge
+nk_fresh
+box_at om sha256:loc r/om:mine
+rm -f /fake/omv /fake/asked
+(
+  om_version() {
+    n=$(($(cat /fake/omv 2> /dev/null || echo 0) + 1)) && echo $n > /fake/omv
+    [ $n -gt 1 ] || echo mine
+  }
+  remote_digest() { echo "$1" >> /fake/asked; }
+  update_openmower
+)
+[ "$(cat /fake/asked 2> /dev/null)" = r/om:mine ] && [ "$(get openmower)" = "error registry" ] && grep -q '^VERSION="edge"$' /stk/.env ||
+  bad "its VERSION not read once: asked for $(cat /fake/asked 2> /dev/null), $(get openmower)"
 fi
 
 if [ "$only" = all ] || [ "$only" = os ]; then

@@ -99,11 +99,24 @@ status_set() {
 }
 get() { sed -n "s/^$1 //p" "$STATUS" 2>/dev/null | head -n1; }
 
-# a container's stack the way dockge runs it, within $1 seconds: all its compose files and env files, from its folder
+# a container's stack the way dockge runs it: its project, folder, compose files and env files, as its labels say or as
+# noted (gone_of)
+stack_of() {
+  local l
+  # (docker says an empty line for one that isn't there)
+  l=$(docker inspect -f "$COMPOSE_LABELS" "$1" 2>/dev/null) || l=$(gone_of "$1" | cut -d' ' -f4)
+  echo "$l"
+}
+# compose in a container's stack, within $1 seconds: all its compose files and env files, from its folder
 compose() {
-  local t="$1" c="$2" l project dir files envs
+  local t="$1" c="$2"
   shift 2
-  l=$(docker inspect -f "$COMPOSE_LABELS" "$c" 2>/dev/null) || l=$(gone_of "$c" | cut -d' ' -f4)
+  compose_in "$t" "$(stack_of "$c")" "$@"
+}
+# (in the stack $2, as stack_of said it)
+compose_in() {
+  local t="$1" l="$2" project dir files envs
+  shift 2
   project=${l%%|*}
   l=${l#*|}
   dir=${l%%|*}
@@ -128,7 +141,12 @@ conf() {
   v=$(sed -n "s/^$1 //p" "$CONF" 2>/dev/null | head -n1)
   echo "${v:-$2}"
 }
-valid() { printf '%s' "$1" | grep -Eq "^($2)\$"; }
+# (one of more lines is none: grep looks at each line by itself)
+valid() {
+  case $1 in *"
+"*) return 1 ;; esac
+  printf '%s' "$1" | grep -Eq "^($2)\$"
+}
 TAG='[A-Za-z0-9][A-Za-z0-9._-]{0,63}'
 # a release's version: 1.2.0, 1.2.0-beta.1
 VERSION_RE='[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,32})?'
@@ -211,12 +229,14 @@ channel() {
 }
 # (its interface takes the version of the .env as the updater noted it at its last look, the updater reads the file)
 om_env_version() { if [ -n "$REQUEST_METHOD" ] && [ -n "$(get openmower_env)" ]; then get openmower_env; else om_version; fi; }
-om_choices() { printf 'edge latest %s' "$(om_env_version)"; }
+# ($1: the version of its .env as read before, not read again)
+om_choices() { printf 'edge latest %s' "${1-$(om_env_version)}"; }
 om_channel() {
+  local e
+  e=${1-$(om_env_version)}
   v=$(conf openmower "")
-  case " $(om_choices) " in *" $v "*) [ -n "$v" ] && echo "$v" && return ;; esac
-  v=$(om_env_version)
-  echo "${v:-edge}"
+  case " $(om_choices "$e") " in *" $v "*) [ -n "$v" ] && echo "$v" && return ;; esac
+  echo "${e:-edge}"
 }
 auto() { [ "$(conf "$1_auto" 0)" = 1 ]; }
 # the number of a new data copy or rollback tag: after the newest there ($1), also when the clock went back

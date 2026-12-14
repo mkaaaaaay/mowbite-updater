@@ -1635,7 +1635,7 @@ update_openmower() {
   fi
   old_version=$(om_version)
   [ -n "$old_version" ] || { log "openmower: VERSION in $(om_env) can't be read, nothing changed"; outcome openmower error env; return 1; }
-  want=$(om_channel)
+  want=$(om_channel "$old_version")
   target=$repo:$want
   remote=$(remote_digest "$target")
   [ -n "$remote" ] || { log "openmower: can't reach the registry for $target"; outcome openmower error registry; return 1; }

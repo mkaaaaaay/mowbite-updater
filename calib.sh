@@ -32,6 +32,11 @@ fi
 what=${1:-}
 file=${2:-}
 case $file in '' | */* | .*) echo "refused no_file"; exit 1 ;; esac
+# (an argument of more lines is none: what's below checks line by line)
+for a in "$@"; do
+  case $a in *"
+"*) echo "refused not_a_line"; exit 1 ;; esac
+done
 [ -f "$file" ] && [ ! -L "$file" ] || { echo "refused no_file"; exit 1; }
 [ "$(wc -c < "$file")" -le 65536 ] || { echo "refused too_big"; exit 1; }
 shift 2

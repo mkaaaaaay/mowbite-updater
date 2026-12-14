@@ -12,13 +12,20 @@ svc=$(label "$ME" service)
 # (its start so far: the new one is another start, whatever the clock does meanwhile)
 was=$(docker inspect -f '{{.State.StartedAt}}' "$ME" 2>/dev/null)
 
-log "updater: starting its new version"
+# (its stack as it is now: while compose makes it anew there's no container to ask)
+stack=$(stack_of "$ME")
 # (never pulled here: the new image is there, and the one before stays the way back)
-# (compose itself failing says nothing about the new version: the one before again, the new one not left out)
-if ! compose 300 "$ME" up -d --no-deps --pull never "$svc" > /dev/null 2>&1; then
-  log "updater: its new version couldn't be started, the one before stays"
+start() { compose_in 300 "$stack" up -d --no-deps --pull never "$svc" > /dev/null 2>&1; }
+before() {
   docker tag "$old" "$ref"
-  compose 300 "$ME" up -d --no-deps --pull never "$svc" > /dev/null 2>&1
+  start || log "updater: the one before couldn't be started either"
+}
+
+log "updater: starting its new version"
+# (compose itself failing says nothing about the new version: the one before again, the new one not left out)
+if ! start; then
+  log "updater: its new version couldn't be started, the one before stays"
+  before
   exit 1
 fi
 # (its page asked inside it, on its own port: it answers with that start)
@@ -50,5 +57,4 @@ log "updater: its new version didn't come up or didn't answer, back to the one b
 # (left out: its id, and each digest its registry knows it by)
 d=$(digests_in "$ref" "$(repo_of "$ref")")
 status updater_failed "$new" ${d:+"$d"}
-docker tag "$old" "$ref"
-compose 300 "$ME" up -d --no-deps --pull never "$svc" > /dev/null 2>&1
+before
