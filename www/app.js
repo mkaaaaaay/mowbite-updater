@@ -56,6 +56,13 @@ const DE = {
     'Der letzte Lauf wurde mittendrin unterbrochen (Mäher oder Updater neu gestartet), was noch nicht lief, wurde zurückgesetzt.',
   'The updater did not answer.': 'Der Updater hat nicht geantwortet.',
   'Not saved, the updater did not answer.': 'Nicht gespeichert, der Updater hat nicht geantwortet.',
+  "The updater doesn't take requests under this name ({host}).": 'Unter diesem Namen ({host}) nimmt der Updater keine Anfragen an.',
+  "Open this page by the mower's address or by a name of your home network, or add this name to MOWBITE_ORIGINS in the updater's stack.":
+    'Öffne die Seite über die Adresse des Mähers oder einen Namen aus deinem Heimnetz, oder trage diesen Namen im Stack des Updaters bei MOWBITE_ORIGINS ein.',
+  'The updater turned that down, what is shown here may be out of date. Load the page again.':
+    'Der Updater hat das abgelehnt, die Anzeige hier ist vielleicht nicht mehr aktuell. Lade die Seite neu.',
+  "The updater couldn't save that.": 'Der Updater konnte das nicht speichern.',
+  'Not saved.': 'Nicht gespeichert.',
   "If a new version doesn't start, it goes back to the one before. Afterwards it clears away old versions.":
     'Startet eine neue Version nicht, geht es zurück auf die vorige. Danach räumt er alte Versionen weg.',
   'Loading…': 'Lädt…',
@@ -521,6 +528,8 @@ let askedRan = false;
 // loads without an answer in a row, and when the last answer came
 let misses = 0;
 let lastOk = 0;
+// it answers, but not under the name the page was opened by (403, MOWBITE_ORIGINS)
+let denied = false;
 // a request without an answer, and where it was made: a part's id, 'schedule', 'room', 'add' or 'overview'
 let failed = null;
 let failedFor = '';
@@ -566,12 +575,14 @@ function askedSince(what) {
   return null;
 }
 const looking = () => (/^\d+$/.test(S('looking')) ? Number(S('looking')) : askedSince('check'));
-const stateKey = () => [lastRaw, lost(), asked, askedRan].join('|');
+const stateKey = () => [lastRaw, lost(), denied, asked, askedRan].join('|');
 
 async function load() {
   let raw = null;
+  let away = false;
   try {
     const res = await fetch(API, {cache: 'no-store', signal: AbortSignal.timeout(8000)});
+    away = res.status === 403;
     if (!res.ok) throw new Error();
     raw = await res.text();
     st = JSON.parse(raw);
@@ -581,6 +592,7 @@ async function load() {
     raw = null;
     misses++;
   }
+  denied = away;
   if (raw !== null) {
     lastRaw = raw;
     // a new start of it (its own update): the page anew, not while something is typed (it comes right after)
@@ -605,10 +617,21 @@ function reloadFresh() {
   Promise.all(files.map((u) => fetch(u, {cache: 'reload'}).catch(() => {}))).then(() => location.reload());
 }
 // (as json, which only its own page and programs may send)
+// (what it said when it didn't take it goes with the error: denied for a 403, bad, failed)
 async function post(query, body) {
   if (locked) throw new Error();
   const res = await fetch(API + '?' + query, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body || '', signal: AbortSignal.timeout(8000)});
-  if (!res.ok || (await res.text()).trim() !== 'ok') throw new Error();
+  const said = res.status === 403 ? 'denied' : res.ok ? (await res.text()).trim() : '';
+  if (said !== 'ok') throw Object.assign(new Error(), {said});
+}
+// a request it didn't take, in words: turned away or down by it isn't the same as no answer
+const awayText = () => tr("The updater doesn't take requests under this name ({host}).", {host: location.hostname});
+function notTaken(e, none) {
+  const said = e && e.said;
+  if (said === 'denied') return awayText();
+  if (said === 'bad') return tr('The updater turned that down, what is shown here may be out of date. Load the page again.');
+  if (said === 'failed') return tr("The updater couldn't save that.");
+  return tr(none);
 }
 // where a request without an answer is said: on the card it was tapped on
 function whereOf(query) {
@@ -629,9 +652,9 @@ function ask(query, body) {
   failed = null;
   render();
   // (what it says then, at once: it takes a request within a second or two)
-  post(query, body).then(() => setTimeout(load, 1500), () => {
+  post(query, body).then(() => setTimeout(load, 1500), (e) => {
     asked = false;
-    failed = tr('The updater did not answer.');
+    failed = notTaken(e, 'The updater did not answer.');
     failedFor = whereOf(query);
     render();
   });
@@ -673,12 +696,12 @@ function sendConf() {
       sent.forEach((c) => c.done(true));
       sendConf();
     },
-    () => {
+    (e) => {
       // (not saved: back to what the updater has)
       const sent = confSent;
       confSent = [];
       showConf();
-      failed = tr('Not saved, the updater did not answer.');
+      failed = e && e.said ? tr('Not saved.') + ' ' + notTaken(e) : tr('Not saved, the updater did not answer.');
       failedFor = sent[sent.length - 1].where;
       render();
       sent.forEach((c) => c.done(false));
@@ -1107,13 +1130,20 @@ function copyButton(key, text) {
   }}, tr('Copy'));
   return b;
 }
-// a delete or a step back takes two taps: the first asks, for a few seconds. (a double tap isn't a yes)
+// a delete or a step back takes two taps: the first asks, for a few seconds. (a double tap isn't a yes.) the question
+// on the button itself at once, and whether it's busy asked at the tap: the page isn't built anew while something is
+// selected or typed
 function twoTaps(key, label, question, go) {
-  return h('button', {
+  const show = () => {
+    b.textContent = sure === key ? question : label;
+    b.classList.toggle('danger', sure === key);
+  };
+  const b = h('button', {
     class: 'control' + (sure === key ? ' danger' : ''),
     'data-key': key,
     disabled: busy(),
     onclick: () => {
+      if (busy()) return;
       if (sure !== key) {
         const at = Date.now();
         sure = key;
@@ -1121,17 +1151,21 @@ function twoTaps(key, label, question, go) {
         setTimeout(() => {
           if (sure === key && sureAt === at) {
             sure = null;
+            show();
             render();
           }
         }, 4000);
+        show();
         render();
         return;
       }
       if (Date.now() - sureAt < 600) return;
       sure = null;
+      show();
       go();
     },
   }, sure === key ? question : label);
+  return b;
 }
 // folds kept as left while the page is built anew: open as tapped, else as its state says, and open while it has a bar
 const folds = {};
@@ -2024,6 +2058,11 @@ function render() {
   dirty = false;
   shownKey = stateKey();
   wasRestarting = !!restarting();
+  if (denied) {
+    app.replaceChildren(dim(awayText()),
+      dim(tr("Open this page by the mower's address or by a name of your home network, or add this name to MOWBITE_ORIGINS in the updater's stack.")));
+    return;
+  }
   if (!st) {
     app.replaceChildren(...(lost()
       ? [dim(tr('The updater does not answer.')), dim(tr('It may be restarting right now. If that lasts longer than 2 minutes: look in Dockge, in the stack "mowbite", whether "mowbite-updater" runs.'))]

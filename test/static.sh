@@ -1,6 +1,7 @@
 #!/bin/sh
-# the checks that need no mower, on every push: shellcheck, the page's javascript, data.sh on its own (test/data.sh),
-# its steps around data and its own update without docker (test/logic.sh), compose.yaml with the image, the name
+# the checks that need no mower, on every push: shellcheck, the page's javascript and its own steps (test/page.js),
+# data.sh on its own (test/data.sh), its steps around data and its own update without docker (test/logic.sh),
+# compose.yaml with the image, the name
 # and the port the mowers and MowBite know it by, the contract (test/contract.txt), image.yml only building once the checks, the tests and the commit
 # check passed, and a version's tag, release and names (test/release.sh).
 # (shellcheck and yq come from their images, the same versions here and in the ci)
@@ -17,6 +18,7 @@ else
   bad shellcheck
 fi
 if node --check www/app.js; then ok app.js; else bad app.js; fi
+if node test/page.js; then ok page.js; else bad page.js; fi
 if sh test/data.sh; then ok data.sh; else bad data.sh; fi
 if sh test/logic.sh; then ok logic.sh; else bad logic.sh; fi
 if python3 -c "import ast; ast.parse(open('test/gate.py').read())"; then ok gate.py; else bad gate.py; fi

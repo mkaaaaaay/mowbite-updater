@@ -1,0 +1,163 @@
+// the page's own steps without a browser: www/app.js on a document of a few lines, the updater's answers made up. what
+// it says when the updater turns it away (403 under a name it doesn't take, bad) instead of "doesn't answer", and a
+// two-tap button that asks on the button itself while the page isn't built anew (something selected). what failed a
+// line, 1 then. (static.sh runs it)
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+let fails = 0;
+const bad = (m) => {
+  console.log('page.js: ' + m);
+  fails++;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+class El {
+  constructor(tag) {
+    Object.assign(this, {tagName: tag.toUpperCase(), nodeType: 1, kids: [], attrs: {}, on: {}, className: '', dataset: {}});
+    const names = () => this.className.split(' ').filter(Boolean);
+    this.classList = {
+      add: (c) => (this.className = [...new Set([...names(), c])].join(' ')),
+      toggle: (c, on) => (this.className = [...names().filter((x) => x !== c), ...(on ? [c] : [])].join(' ')),
+      contains: (c) => names().includes(c),
+    };
+  }
+  append(...k) {
+    this.kids.push(...k);
+  }
+  replaceChildren(...k) {
+    this.kids = k;
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = v;
+  }
+  getAttribute(k) {
+    return k in this.attrs ? this.attrs[k] : null;
+  }
+  addEventListener(ev, f) {
+    (this.on[ev] = this.on[ev] || []).push(f);
+  }
+  get textContent() {
+    return this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join('');
+  }
+  set textContent(t) {
+    this.kids = [String(t)];
+  }
+  contains(n) {
+    return n === this || this.kids.some((k) => k instanceof El && k.contains(n));
+  }
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  getBoundingClientRect() {
+    return {height: 0};
+  }
+  focus() {}
+  click() {
+    for (const f of this.on.click || []) f({target: this});
+  }
+}
+
+// (the updater's answer to the next requests: its status, or what it says to a post)
+let answer = {status: 403, text: 'not from the home network'};
+let selected = false;
+const ids = {app: new El('main'), say: new El('p'), alert: new El('p')};
+const document = {
+  documentElement: new El('html'),
+  body: new El('body'),
+  hidden: false,
+  activeElement: null,
+  referrer: '',
+  createElement: (t) => new El(t),
+  getElementById: (id) => ids[id] || null,
+  addEventListener() {},
+  querySelector: () => null,
+  querySelectorAll: () => [],
+};
+const ctx = {
+  document,
+  console,
+  URL,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 0,
+  navigator: {language: 'en'},
+  location: {search: '', origin: 'http://mower.example.org', hostname: 'mower.example.org', reload() {}},
+  AbortSignal: {timeout: () => undefined},
+  getSelection: () => (selected ? {isCollapsed: false, anchorNode: ids.app} : {isCollapsed: true, anchorNode: null}),
+  fetch: async () => {
+    if (!answer) throw new Error('no answer');
+    const a = answer;
+    return {ok: a.status === 200, status: a.status, text: async () => a.text};
+  },
+};
+ctx.window = ctx.self = ctx.top = ctx.parent = ctx;
+vm.createContext(ctx);
+const run = (code) => vm.runInContext(code, ctx);
+const STATUS = JSON.stringify({
+  conf: {at: '03:00', days: 'daily', picked: 'none', os: '', os_model: ''},
+  parts: [],
+  requested: false,
+  status: {started: '1 sha256:x', checked: '1'},
+  room: {items: [], cache: 0},
+  containers: [],
+  data: [],
+  log: [],
+});
+
+(async () => {
+  run(fs.readFileSync(path.join(__dirname, '..', 'www', 'app.js'), 'utf8'));
+  // under a name it doesn't take: said so, with the name, not that it doesn't answer
+  await wait(50);
+  let text = ids.app.textContent;
+  if (!text.includes('mower.example.org') || !text.includes('MOWBITE_ORIGINS') || text.includes('does not answer')) bad('403 to its status: ' + text);
+  // a request it turns away or turns down, and one without an answer
+  answer = {status: 200, text: STATUS};
+  await run('load()');
+  if (!run('st')) bad("its status not taken: " + ids.app.textContent);
+  const said = async (a) => {
+    answer = a;
+    run("ask('back=mowbite')");
+    await wait(50);
+    return String(run('failed'));
+  };
+  text = await said({status: 403, text: 'not from the home network'});
+  if (!text.includes('mower.example.org')) bad('403 to a request: ' + text);
+  text = await said({status: 200, text: 'bad'});
+  if (!text.includes('turned that down')) bad('bad to a request: ' + text);
+  text = await said(null);
+  if (text !== 'The updater did not answer.') bad('no answer to a request: ' + text);
+  answer = {status: 200, text: STATUS};
+  await run('load()');
+  run('failed = null');
+
+  // two taps with something selected in the page: the first asks on the button itself, the second goes
+  let went = 0;
+  ctx.go = () => went++;
+  selected = true;
+  let b = run("twoTaps('test:1', 'Take out', 'Really take out?', go)");
+  b.click();
+  if (b.textContent !== 'Really take out?' || !b.classList.contains('danger')) bad('two taps: the first one not asked on the button: ' + b.textContent);
+  b.click();
+  if (went) bad('two taps: a double tap taken as a yes');
+  await wait(650);
+  b.click();
+  if (went !== 1 || b.textContent !== 'Take out') bad('two taps: the second one after the question: went ' + went + ', ' + b.textContent);
+  // (and none while it's busy with the one before, whatever the button shows)
+  run('sure = null; asked = true');
+  b = run("twoTaps('test:2', 'Take out', 'Really take out?', go)");
+  b.click();
+  await wait(650);
+  b.click();
+  if (went !== 1) bad('two taps: taken while busy');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => {
+  console.log('page.js: ' + (e && e.stack ? e.stack : e));
+  process.exit(1);
+});
