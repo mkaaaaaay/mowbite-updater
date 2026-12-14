@@ -651,6 +651,18 @@ fresh
 : > /fake/restart_fail
 go_back mowbite rb-1 r/mowbite:latest sha256:new
 [ "$(get mowbite)" = "error rollback" ] || bad "not started again: $(get mowbite)"
+# (no broker and OpenMower's container there but not running, as with its legacy image's broker in it and a version
+# that ends at once: nothing drives the mower, back. not while it runs or docker doesn't say)
+for s in exited restarting created dead running paused none; do
+  fresh
+  : > /fake/mower
+  if [ $s = none ]; then rm -rf /fake/c/om; else echo $s > /fake/c/om/status; fi
+  go_back openmower rb-1 r/om:edge sha256:new
+  case $s in
+  running | paused | none) [ "$(get openmower)" = unconfirmed ] && ! called "^restart" || bad "back without a broker, OpenMower's container $s: $(get openmower)" ;;
+  *) [ "$(get openmower)" = rolled_back ] && called "^restart openmower" || bad "not back without a broker, OpenMower's container $s: $(get openmower)" ;;
+  esac
+done
 
 # --- by hand ---
 fresh
@@ -1467,6 +1479,23 @@ rm /fake/build_fail
 [ $n = "$NOKEEP_TRIES" ] && [ "$(get openmower | cut -d' ' -f1)" = rolled_back ] && [ "$(id om)" = sha256:om ] && running pl &&
   [ "$(get openmower_failed | cut -d' ' -f1)" = sha256:new ] && ! grep -q '^gone_\|^nokeep_' /st/status ||
   bad "external: a planner never built on the new version, after $n looks: $(get openmower), runs $(id om), $(get nokeep_openmower)"
+# its legacy image with the broker in it: none while OpenMower doesn't run, the schedule can't be held then. a new
+# version that ends at once goes back to the one before all the same
+nk_fresh
+echo sha256:new > /fake/nostart
+(
+  mower() { running om && cat /fake/mower; }
+  hold() { echo "hold $1" >> /fake/calls; running om && held=" own"; }
+  seen() {
+    echo "seen $1 $2" >> /fake/calls
+    [ "$(image_of "$(box "$1")")" = "$2" ] && ! grep -qx "$2" /fake/nostart && return 0
+    echo exited > "/fake/c/$(box "$1")/status"
+    return 1
+  }
+  nokeep
+)
+[ "$(get openmower)" = rolled_back ] && [ "$(id om)" = sha256:om ] && [ "$(cat /fake/c/om/status)" = running ] && ! grep -q '^gone_\|^nokeep_' /st/status ||
+  bad "nokeep: its broker gone with it, not back: $(get openmower), runs $(id om), $(get nokeep_openmower)"
 # stuck as before: OpenMower runs on the version before, the planner gone and nothing answers. built then, not while the
 # mower mows or is idle out of the dock
 nk_fresh
