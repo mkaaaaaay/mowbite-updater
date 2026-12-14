@@ -259,6 +259,55 @@ sed -i 's/1200/1300/' /p/m.yaml
 set -- /p/m.yaml.mowbite-*
 [ $# = 1 ] || bad "calib: its copy before back taken as a backup: $*"
 rm -rf /p
+# (a copy that can't be made whole, cp failing or not: no copy left, nothing written, back has none. the same for the
+# file kept before back, and a sync that fails)
+mkdir -p /p /fake/half
+cat > /fake/half/cp << 'EOC'
+#!/bin/sh
+for a; do s=${d:-}; d=$a; done
+head -c $(($(wc -c < "$s") / 2)) "$s" > "$d"
+exit "$(cat /fake/half/rc)"
+EOC
+printf '#!/bin/sh\nexit 1\n' > /fake/half/sync
+chmod 755 /fake/half/cp
+YF='ll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n'
+for rc in 1 0; do
+  echo $rc > /fake/half/rc
+  # shellcheck disable=SC2059
+  printf "$YF" > /p/m.yaml
+  r=$(PATH=/fake/half:$PATH sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m 1200)
+  # shellcheck disable=SC2059
+  [ "$r" = "refused no_copy" ] && printf "$YF" | cmp -s - /p/m.yaml && [ "$(find /p -mindepth 1)" = /p/m.yaml ] || bad "calib: half a copy (cp $rc) taken: $r, $(find /p -mindepth 1 | tr '\n' ' ')"
+  [ "$(sh /r/calib.sh back m.yaml)" = "refused no_backup" ] || bad "calib: back to half a copy (cp $rc)"
+  sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m 1200 > /dev/null
+  cp /p/m.yaml /p/m.now
+  r=$(PATH=/fake/half:$PATH sh /r/calib.sh back m.yaml)
+  [ "$r" = "refused no_write" ] && cmp -s /p/m.yaml /p/m.now && [ ! -e /p/.m.yaml.mowbite-before ] || bad "calib: back with half a copy of the file before (cp $rc): $r, $(tr '\n' ' ' < /p/m.yaml)"
+  sh /r/calib.sh back m.yaml > /dev/null
+  cp /p/m.yaml /p/m.now
+  r=$(PATH=/fake/half:$PATH sh /r/calib.sh undo m.yaml)
+  [ "$r" = "refused no_write" ] && cmp -s /p/m.yaml /p/m.now || bad "calib: undo with half a copy (cp $rc): $r, $(tr '\n' ' ' < /p/m.yaml)"
+  rm -rf /p/* /p/.[!.]*
+done
+rm /fake/half/cp
+chmod 755 /fake/half/sync
+# shellcheck disable=SC2059
+printf "$YF" > /p/m.yaml
+r=$(PATH=/fake/half:$PATH sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m 1200)
+# shellcheck disable=SC2059
+[ "$r" = "refused no_copy" ] && printf "$YF" | cmp -s - /p/m.yaml && [ "$(find /p -mindepth 1)" = /p/m.yaml ] || bad "calib: a copy that isn't synced taken: $r, $(find /p -mindepth 1 | tr '\n' ' ')"
+# (a copy left empty, with a NUL or not to be read, as a stop or a full disk left it before: not put back)
+sh /r/calib.sh write m.yaml ll/services/diff_drive/ticks_per_m 1200 > /dev/null
+cp /p/m.yaml /p/m.now
+set -- /p/m.yaml.mowbite-[0-9]*
+for w in '' 'll:\n  a: 1\0\0\n' 'll:\n\tservices: 1\n'; do
+  # shellcheck disable=SC2059
+  printf "$w" > "$1"
+  [ "$(sh /r/calib.sh back m.yaml)" = "refused no_backup" ] && cmp -s /p/m.yaml /p/m.now || bad "calib: back to a copy that isn't whole: $(od -c "$1" | head -n2 | tr '\n' ' ')"
+  cp "$1" /p/.m.yaml.mowbite-before
+  [ "$(sh /r/calib.sh undo m.yaml)" = "refused no_backup" ] && cmp -s /p/m.yaml /p/m.now || bad "calib: undo to a file that isn't whole: $(od -c "$1" | head -n2 | tr '\n' ' ')"
+done
+rm -rf /p /fake/half
 # (two in the same second and one with the clock gone back: a copy each, the newest the last one written)
 mkdir -p /p /fake/clock_back
 printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n' > /p/m.yaml

@@ -3,7 +3,8 @@
 # own image with only the file's folder at /p (no network, no docker): the values asked for and nothing else, the rest
 # of the file byte for byte. write: a copy of the file before as <file>.mowbite-<unix> (the newest 2 kept), the new one
 # written next to it with its owner and mode, renamed over it and read again to see it's what was meant. back: the
-# newest copy put back the same way, the file before it kept as .<file>.mowbite-before. undo: that one put back. read:
+# newest copy put back the same way, the file before it kept as .<file>.mowbite-before. undo: that one put back. a copy
+# gets its name only once it's compared and synced, and only a whole one is put back. read:
 # the values of the paths as the file has them. a path is its keys joined by / (ll/services/x). a value is a number,
 # true or false, or a text of letters, digits and _./- (a file's path), and only one of the same kind is changed.
 # sound <block>: keys of that block (ll/services/sound) instead of paths, the ones missing made (and the block too), its
@@ -34,6 +35,8 @@ case $file in '' | */* | .*) echo "refused no_file"; exit 1 ;; esac
 [ -f "$file" ] && [ ! -L "$file" ] || { echo "refused no_file"; exit 1; }
 [ "$(wc -c < "$file")" -le 65536 ] || { echo "refused too_big"; exit 1; }
 shift 2
+new=".$file.mowbite-new"
+part=".$file.mowbite-part"
 
 # the file as block mappings, the paths of its keys: "<line> <path> <value>" for each key line with a plain value,
 # "<line> <path>" for the others. refused for what makes a value's place unclear (tabs, more than one document, merge
@@ -61,7 +64,27 @@ keys() {
       if (v ~ /^[&*]/) { print "refused anchors " p; exit 1 }
       print NR, p, v
     }
-  ' "$file"
+  ' "${1:-$file}"
+}
+# a copy of $1 as $2: under a name of its own, compared and synced, then renamed. nothing left when it can't
+copy() {
+  cp -p "$1" "$part" && cmp -s "$1" "$part" && sync && mv -f "$part" "$2" && return 0
+  rm -f "$part"
+  return 1
+}
+# a copy fit to be put back: not empty, no NUL in it, its keys to be read
+whole() {
+  [ -s "$1" ] && [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ] && keys "$1" > /dev/null
+}
+# $1 in the file's place with the file's owner and mode, compared and synced before it's renamed over it
+put() {
+  if cp -p "$1" "$new" && chown "$(stat -c '%u:%g' "$file")" "$new" && chmod "$(stat -c '%a' "$file")" "$new" &&
+    cmp -s "$1" "$new" && sync && mv -f "$new" "$file"; then
+    sync
+    return 0
+  fi
+  rm -f "$new"
+  return 1
 }
 
 # a path of the file: as asked, for sound a key of its block
@@ -197,9 +220,8 @@ write)
     [ "$n" -lt "$t" ] || t=$((n + 1))
   done
   back="$file.$mine-$t"
-  new=".$file.mowbite-new"
   owner=$(stat -c '%u:%g' "$file") && mode=$(stat -c '%a' "$file") || { echo "refused no_stat"; exit 1; }
-  cp -p "$file" "$back" || { echo "refused no_copy"; exit 1; }
+  copy "$file" "$back" || { echo "refused no_copy"; exit 1; }
   # only the value of each line asked for, its spaces and its comment kept, and the lines made
   awk -v want="$want" -v at="$at" -v head="$head" -v ind="$ind" -v name="${block##*/}" -v adds="$adds" '
     function sp(n, s) { s = ""; while (n-- > 0) s = s " "; return s }
@@ -247,12 +269,13 @@ write)
     exit 1
   fi
   mv -f "$new" "$file" || { rm -f "$new" "$back"; echo "refused no_rename"; exit 1; }
-  k=$(keys) || { cp -p "$back" "$file"; echo "refused check"; exit 1; }
+  sync
+  k=$(keys) || { put "$back"; echo "refused check"; exit 1; }
   # shellcheck disable=SC2086
   set -- $said
   while [ $# -ge 3 ]; do
     now=$(printf '%s\n' "$k" | awk -v p="$(path_of "$1")" '$2 == p && NF == 3 { print $3 }')
-    [ "$now" = "$3" ] || { cp -p "$back" "$file"; echo "refused check $1"; exit 1; }
+    [ "$now" = "$3" ] || { put "$back"; echo "refused check $1"; exit 1; }
     shift 3
   done
   # shellcheck disable=SC2086
@@ -270,16 +293,13 @@ back)
   [ -n "$last" ] || { echo "refused no_backup"; exit 1; }
   # (the file before it would take the other kind's change since along)
   [ "$(time_of "$(newest "$other")")" -lt "$(time_of "$last")" ] || { echo "refused changed_since"; exit 1; }
-  new=".$file.mowbite-new"
-  cp -p "$file" ".$file.$mine-before" || { echo "refused no_write"; exit 1; }
-  cp -p "$last" "$new" && chown "$(stat -c '%u:%g' "$file")" "$new" && chmod "$(stat -c '%a' "$file")" "$new" &&
-    mv -f "$new" "$file" || { rm -f "$new"; echo "refused no_write"; exit 1; }
+  whole "$last" || { echo "refused no_backup"; exit 1; }
+  copy "$file" ".$file.$mine-before" && put "$last" || { echo "refused no_write"; exit 1; }
   echo "back $last"
   ;;
 undo)
-  [ -f ".$file.$mine-before" ] || { echo "refused no_backup"; exit 1; }
-  new=".$file.mowbite-new"
-  cp -p ".$file.$mine-before" "$new" && mv -f "$new" "$file" || { rm -f "$new"; echo "refused no_write"; exit 1; }
+  [ -f ".$file.$mine-before" ] && whole ".$file.$mine-before" || { echo "refused no_backup"; exit 1; }
+  put ".$file.$mine-before" || { echo "refused no_write"; exit 1; }
   echo "undo"
   ;;
 *)
