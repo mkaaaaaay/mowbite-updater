@@ -184,14 +184,16 @@ EOF
 }
 # MowBite's schedule starts nothing while it holds it: {"until":<unix s>}, set before OpenMower or a build restarts
 # (what the schedule started then would stand in the garden), gone once that's done. one left by an updater stopped
-# halfway runs out by itself: HOLD_FOR covers a restart, its look and the way back. a start sent just before shows in
-# the mower's state after HOLD_WAIT. on each of OpenMower's brokers, MowBite is on one of them
+# halfway runs out by itself: HOLD_FOR covers a restart, its look and the way back, and it's sent anew while those are
+# waited for (hold_on). a start sent just before shows in the mower's state after HOLD_WAIT. on each of OpenMower's
+# brokers, MowBite is on one of them
 HOLD_FOR=1500
 HOLD_WAIT=${UPDATER_HOLD_WAIT:-10}
 # how long a calibration or sound settings wait for the mower idle in the dock (s)
 CALIB_WAIT=${UPDATER_CALIB_WAIT:-1800}
 held=
-held_m=
+held_until=
+hold_pub() { on_broker mosquitto_pub "$1" mowbite/hold -r -m "{\"until\":$2}"; }
 hold() {
   local b list
   # (a MowBite OS host keeps its schedule itself: nothing retained on its broker from here)
@@ -207,9 +209,9 @@ hold() {
     ;;
   2) log "$1: OpenMower doesn't answer, MowBite's schedule held on its broker on the mower only" ;;
   esac
-  held_m="{\"until\":$(($(now) + HOLD_FOR))}"
+  held_until=$(($(now) + HOLD_FOR))
   for b in $list; do
-    if ! on_broker mosquitto_pub "$b" mowbite/hold -r -m "$held_m"; then
+    if ! hold_pub "$b" "$held_until"; then
       log "$1: MowBite's schedule can't be held (mqtt ${b%%|*}), not restarted"
       unhold
       return 1
@@ -230,17 +232,31 @@ can_hold() {
   done
 }
 # a broker in OpenMower's container (its legacy image, without persistence) forgets the hold when it restarts: set
-# again as soon as it takes it, before anything looks at the mower
+# again as soon as it takes it, before anything looks at the mower, for its whole time from now
 rehold() {
   local b end
   [ -n "$held" ] || return 0
+  held_until=$(($(now) + HOLD_FOR))
   end=$(($(up) + 60))
   for b in $held; do
-    until on_broker mosquitto_pub "$b" mowbite/hold -r -m "$held_m"; do
+    until hold_pub "$b" "$held_until"; do
       [ "$(up)" -lt "$end" ] || { log "MowBite's schedule couldn't be held again (mqtt ${b%%|*})"; break; }
       sleep 1
     done
   done
+}
+# held on while a step waits: sent anew every two minutes, and at once when the clock was set meanwhile (until is by
+# the clock, MowBite reads it by the same one), so it doesn't run out under a restart and its way back. one that didn't
+# get there is sent the next time
+hold_on() {
+  local b left u ok=1
+  [ -n "$held" ] || return 0
+  left=$((held_until - $(now)))
+  [ $left -lt $((HOLD_FOR - 120)) ] || [ $left -gt $HOLD_FOR ] || return 0
+  u=$(($(now) + HOLD_FOR))
+  for b in $held; do hold_pub "$b" "$u" || ok=; done
+  [ -z "$ok" ] || held_until=$u
+  return 0
 }
 unhold() {
   local b were="$held"
@@ -977,6 +993,7 @@ seen() {
   started=
   while [ "$(up)" -lt "$end" ]; do
     sleep 10
+    hold_on
     progress "$1" wait
     if [ "$(image_of "$c")" = "$2" ] && running "$c"; then
       case $how in
@@ -3645,6 +3662,13 @@ build() {
     log "$p: not again, $(echo "$commit" | cut -c1-7) didn't start before on this base"
     outcome "$p" skipped_failed
     return 0
+  fi
+  # (asked before minutes of building for nothing, held once it's built. one removed with OpenMower is built under
+  # the hold of that update)
+  if [ -z "$new" ] && [ "$g" != none ] && ! can_hold; then
+    log "$p: MowBite's schedule can't be held, not built"
+    outcome "$p" error hold
+    return 1
   fi
   img=$(ref_of "$c")
   if [ -n "$new" ]; then

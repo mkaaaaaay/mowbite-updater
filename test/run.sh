@@ -1006,8 +1006,9 @@ u=$(docker exec "$P-broker" sed -n 's/^mowbite\/hold {"until":\([0-9]*\)}$/\1/p'
   docker exec "$P-broker" grep -qx "ext/mowbite/hold {\"until\":$u}" /tmp/hold.log &&
   ok "MowBite's schedule held for 25 minutes before the restart, on the mower's broker and under OpenMower's external prefix" ||
   bad "the hold: $(docker exec "$P-broker" cat /tmp/hold.log | tr '\n' '|')"
-[ "$(docker exec "$P-broker" grep -cx "mowbite/hold {\"until\":$u}" /tmp/hold.log)" -ge 2 ] &&
-  ok "and set again right after the restart (a broker in OpenMower's container forgets it)" || bad "not set again: $(docker exec "$P-broker" cat /tmp/hold.log | tr '\n' '|')"
+docker exec "$P-broker" sed -n 's/^mowbite\/hold {"until":\([0-9]*\)}$/\1/p' /tmp/hold.log |
+  awk -v u="$u" '$1 < u {less = 1} {n++} END {exit less || n < 2}' &&
+  ok "and set again right after the restart, for no less (a broker in OpenMower's container forgets it)" || bad "not set again: $(docker exec "$P-broker" cat /tmp/hold.log | tr '\n' '|')"
 [ -z "$(kept mowbite/hold)$(kept ext/mowbite/hold)" ] && ok "and no more once it's done" ||
   bad "still held: $(kept mowbite/hold) $(kept ext/mowbite/hold)"
 docker exec "$P-broker" pkill mosquitto_sub

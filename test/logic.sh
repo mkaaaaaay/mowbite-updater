@@ -219,6 +219,7 @@ hold() { echo "hold $1" >> /fake/calls; [ ! -e /fake/hold_fail ] && held=" own";
 can_hold() { [ ! -e /fake/hold_fail ]; }
 unhold() { echo unhold >> /fake/calls; held=; }
 rehold() { :; }
+hold_on() { :; }
 restart() { echo "restart $1 $2" >> /fake/calls; echo running > "/fake/c/$(box "$1")/status"; [ ! -e /fake/restart_fail ]; }
 undo_change() { :; }
 backs() { :; }
@@ -1099,6 +1100,14 @@ status planner_built "$C1"
 status planner_release v0.9.0
 update_build planner
 [ "$(get planner | cut -d' ' -f1)" != stable_older ] || bad "build: an older release kept from a newer stable: $(get planner)"
+# the schedule that can't be held: asked before it builds, not built for nothing
+nk_fresh
+status planner_built 2222222222222222222222222222222222222222
+: > /fake/hold_fail
+update_build planner
+[ "$(get planner)" = "error hold" ] && ! called 'compose pl .* build' && [ "$(id pl)" = sha256:pl ] && ! grep -q '^r/pl:before-2 ' /fake/refs ||
+  bad "build: the schedule can't be held, but: $(get planner), $(grep '^compose' /fake/calls | tr '\n' '|')"
+rm /fake/hold_fail
 # asked for, not offered any more: nothing deleted
 nk_fresh
 echo 0 > /fake/cache
@@ -1674,6 +1683,57 @@ rm -f /fake/omv /fake/asked
 )
 [ "$(cat /fake/asked 2> /dev/null)" = r/om:mine ] && [ "$(get openmower)" = "error registry" ] && grep -q '^VERSION="edge"$' /stk/.env ||
   bad "its VERSION not read once: asked for $(cat /fake/asked 2> /dev/null), $(get openmower)"
+# MowBite's schedule held on while a new version is waited for: its hold sent anew every two minutes and when the clock
+# was set meanwhile, each time for HOLD_FOR from then. (the updater's own hold, the broker a function)
+(
+  eval "$(grep '^hold_pub() {' /r/updater.sh)"
+  eval "$(sed -n '/^hold() {/,/^}/p; /^rehold() {/,/^}/p; /^hold_on() {/,/^}/p; /^unhold() {/,/^}/p; /^seen() {/,/^}/p' /r/updater.sh)"
+  os_host() { false; }
+  om_brokers() { echo "h|1||own|"; }
+  on_broker() { echo "$*" >> /fake/pub; [ ! -e /fake/pub_fail ]; }
+  now() { cat /fake/now; }
+  up() { cat /fake/up; }
+  sleep() { echo $(($(cat /fake/now) + $1)) > /fake/now; echo $(($(cat /fake/up) + $1)) > /fake/up; }
+  box() { echo c1; }
+  check_of() { echo up; }
+  kind() { echo openmower; }
+  progress() { :; }
+  image_of() { echo sha256:other; }
+  untils() { sed -n 's/.*"until":\([0-9]*\).*/\1/p' /fake/pub | tr '\n' ' '; }
+  HOLD_WAIT=0 HOLD_FOR=1500 held=
+  rm -f /fake/pub /fake/pub_fail
+  echo 1000 > /fake/now
+  echo 0 > /fake/up
+  hold x && seen x sha256:new
+  [ "$(untils)" = "2500 2630 2760 " ] || bad "hold: not held on while it waits: $(untils)"
+  : > /fake/pub
+  echo 9000 > /fake/now
+  hold_on
+  [ "$(untils)" = "10500 " ] || bad "hold: not anew with the clock set forward: $(untils)"
+  echo 100 > /fake/now
+  hold_on
+  [ "$(untils)" = "10500 1600 " ] || bad "hold: not anew with the clock set back: $(untils)"
+  hold_on
+  echo 150 > /fake/now
+  rehold
+  [ "$(untils)" = "10500 1600 1650 " ] || bad "hold: not for its whole time again after a restart: $(untils)"
+  # (one that didn't get there is sent again the next time)
+  : > /fake/pub
+  : > /fake/pub_fail
+  echo 400 > /fake/now
+  hold_on
+  rm /fake/pub_fail
+  echo 410 > /fake/now
+  hold_on
+  hold_on
+  [ "$(untils)" = "1900 1910 " ] || bad "hold: one that failed not sent again: $(untils)"
+  unhold
+  : > /fake/pub
+  echo 9000 > /fake/now
+  hold_on
+  [ ! -s /fake/pub ] || bad "hold: sent without one held: $(cat /fake/pub)"
+  exit "$fails"
+) || fails=$?
 fi
 
 if [ "$only" = all ] || [ "$only" = os ]; then
