@@ -1746,7 +1746,11 @@ os_info() { [ ! -e /fake/no_info ]; }
 os_rpc() {
   case $1 in
   setup.get) cat /fake/os_setup 2> /dev/null ;;
-  alarm.get | system.hold) echo "rpc $1" >> /fake/calls; cat "/fake/os_$1" 2> /dev/null ;;
+  # (os_<method>.late: no answer the first time it's asked)
+  alarm.get | system.hold)
+    echo "rpc $1" >> /fake/calls
+    if [ -e "/fake/os_$1.late" ]; then rm "/fake/os_$1.late"; else cat "/fake/os_$1" 2> /dev/null; fi
+    ;;
   sound.list) cat /fake/os_sound 2> /dev/null ;;
   sound.speaker)
     echo "rpc $1 $2" >> /fake/calls
@@ -2151,6 +2155,14 @@ run request openmower mowbite planner
 echo '{"jsonrpc":"2.0","result":{"step":null,"safety":{"open":false,"why":"CHECK_FAILED"}},"id":"x"}' > /fake/os_setup
 os_look
 [ "$(get os_safety)" = check_failed ] || bad "os: a failed check of its setup not said: $(get os_safety)"
+# (kept while the OS doesn't answer or says an error)
+mv /fake/os_setup /fake/os_setup.x
+os_look
+[ "$(get os_safety)" = check_failed ] || bad "os: a failed check forgotten without an answer: $(get os_safety)"
+echo '{"jsonrpc":"2.0","error":{"code":-32603,"message":"x"},"id":"x"}' > /fake/os_setup
+os_look
+[ "$(get os_safety)" = check_failed ] || bad "os: a failed check forgotten with an error for an answer: $(get os_safety)"
+rm /fake/os_setup.x
 echo '{"jsonrpc":"2.0","result":{"step":null,"safety":{"open":true,"why":null}},"id":"x"}' > /fake/os_setup
 os_look
 [ -z "$(get os_safety)" ] || bad "os: a failed check said after it passed: $(get os_safety)"
@@ -2218,6 +2230,24 @@ for w in lost busy failed gone out inactive mowable active noreport left; do
     ;;
   esac
 done
+# on after a stop halfway at its export, nothing asked the dock yet: an export that fails doesn't say the mower is idle,
+# the OS stays while it's out. in the dock back with OpenMower's map from before
+for w in out docked; do
+  cp -p /fake/on_os /st/status
+  rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
+  for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
+  for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
+  echo '{"areas":["front"]}' > /vol/ros/map.json
+  echo 1 > /fake/export
+  [ $w = docked ] || echo "0 MOWING" > /fake/mower
+  status switch_os openmower export
+  alone os os_switch openmower
+  echo 1 > /fake/mower
+  case $w in
+  out) [ "$(get os)" = "error not_docked" ] && running mowbite-os && [ -z "$(get switch_os)" ] && [ -n "$(get os_ran)" ] || bad "os: on after a stop with a failed export and the mower out: $(get os), $(get switch_os)" ;;
+  docked) [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om || bad "os: on after a stop with a failed export in the dock: $(get os)" ;;
+  esac
+done
 echo '{"areas":["os"]}' > /fake/os_map
 echo '{"lost": [{"kind": "drawn"}]}' > /fake/os_report
 # the board's own sounds from the OS: nothing to do (no board_sounds, null, own, no answer), back within 60 s, said when
@@ -2263,10 +2293,10 @@ done
 rm -f /tmp/t /tmp/sl /tmp/sc /tmp/own_at
 # what the OS says against the way back: its alarm on (moved, taken) and a hold that still runs turn it away, a hold
 # that ran out not; an emergency turns it away, with anyway too until it stood OS_STUCK s unbroken; an OS that answers
-# neither (asked twice) or doesn't know them doesn't
+# neither (asked twice) or doesn't know them doesn't. one of the two without an answer is asked once more by itself
 OS_RETRY=0
 r() { printf '{"jsonrpc":"2.0","result":%s,"id":"x"}\n' "$1"; }
-for w in moved taken held ran emergency young stuck plain mute unknown; do
+for w in moved taken held ran emergency young stuck plain mute unknown late_moved late_held; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
@@ -2289,15 +2319,19 @@ for w in moved taken held ran emergency young stuck plain mute unknown; do
     ;;
   mute) rm /fake/os_alarm.get /fake/os_system.hold ;;
   unknown) echo '{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":"x"}' | tee /fake/os_alarm.get > /fake/os_system.hold ;;
+  late_moved) r '{"state":"moved","since":1}' > /fake/os_alarm.get && : > /fake/os_alarm.get.late ;;
+  late_held) r "{\"hold_until\":$(($(now) + 600)),\"emergency_reason\":0}" > /fake/os_system.hold && : > /fake/os_system.hold.late ;;
   esac
   : > /fake/calls
   alone os os_switch $how
   case $w in
-  moved | taken | held | emergency | young | plain)
-    want=$w
-    case $w in moved | taken) want=alarm ;; young | plain) want=emergency ;; esac
+  moved | taken | held | emergency | young | plain | late_moved | late_held)
+    want=${w#late_}
+    case $want in moved | taken) want=alarm ;; young | plain) want=emergency ;; esac
     [ "$(get os | cut -d' ' -f1,2)" = "error $want" ] && running mowbite-os && [ -z "$(get switch_os)" ] && ! called '^exec' ||
       bad "os: back with $w on the OS: $(get os), $(get switch_os)"
+    [ $w != late_moved ] || [ "$(grep -c '^rpc alarm.get' /fake/calls) $(grep -c '^rpc system.hold' /fake/calls)" = "2 1" ] ||
+      bad "os: only the one without an answer asked once more: $(grep -c '^rpc' /fake/calls)"
     ;;
   *)
     [ "$(get os | cut -d' ' -f1)" = back ] && on_om && [ -z "$(get os_emergency)" ] || bad "os: not back with $w: $(get os), $(get os_emergency)"
@@ -2321,6 +2355,16 @@ os_safety
 r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
 os_safety
 [ -z "$(get os_emergency)" ] || bad "os: an emergency kept after it was reset: $(get os_emergency)"
+# (one only seen at a look isn't timed, it may be reset and come again unseen: its time is the first the way back was
+# turned away for it, back anyway counts from there)
+r '{"hold_until":0,"emergency_reason":8}' > /fake/os_system.hold
+os_safety
+[ -z "$(get os_emergency)" ] || bad "os: an emergency timed at a look: $(get os_emergency)"
+r '{"state":"none"}' > /fake/os_alarm.get
+alone os os_switch anyway
+[ "$(get os | cut -d' ' -f1,2)" = "error emergency" ] && [ "$(get os | cut -d' ' -f3)" = "$(get os_emergency | cut -d' ' -f1)" ] && running mowbite-os ||
+  bad "os: back anyway with an emergency never turned away before: $(get os), $(get os_emergency)"
+status os_emergency
 # (the interface on the clock as it is)
 for t in 500 700; do
   rm -f "$REQ"
