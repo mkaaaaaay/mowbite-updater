@@ -1759,7 +1759,6 @@ update_openmower() {
   # (from here its .env keeps the version that ran, for the way back)
   status openmower_saved
   if restart openmower "$d"; then
-    unhold
     log "openmower: updated to $target"
     keep_change openmower
     status pending_openmower
@@ -1769,10 +1768,13 @@ update_openmower() {
     outcome openmower updated "$(now)" "$want"
     status openmower_available no "$target"
     [ "$target" = "$ref" ] || drop_tag "$ref"
+    # (the schedule held until the builds made first are seen on it or back, and those built on it after are done)
     pf_seen "$target"
     # what's built on OpenMower's image: again on the new one
     rebuild_on_om "$target" new
-    return
+    rc=$?
+    unhold
+    return $rc
   fi
   go_back openmower "$back" "$ref" "$d $pd"
   rc=$?
