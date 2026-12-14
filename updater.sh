@@ -2641,38 +2641,42 @@ os_look() {
 
 # form: status os_safety check_failed
 # on the OS: a safety check of its setup failed, its lock for driving on its own closed. OpenMower doesn't know that lock
-# and drives without it, the way back warns then
+# and drives without it, the way back warns then. gone with an answer without it, kept without an answer
 os_safety() {
   if [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ]; then
     os_emergency_note "$(os_rpc system.hold)"
-    if os_rpc setup.get | grep -qF '"why":"CHECK_FAILED"'; then status os_safety check_failed; else status os_safety; fi
+    case $(os_rpc setup.get) in
+    *'"why":"CHECK_FAILED"'*) status os_safety check_failed ;;
+    *'"result":'*) status os_safety ;;
+    esac
   else
     status os_safety
     status os_emergency
   fi
 }
 # form: status os_emergency <unix s since when it stands unbroken> <OS_STUCK>
-# an emergency on the OS from its answer to system.hold $1: the time it was first seen kept while it stands, gone with
-# an answer without it, kept without an answer
+# an emergency on the OS from its answer to system.hold $1: its time the first one the way back met it ($2 met, one only
+# seen at a look may have been reset and come again unseen), kept while it stands, gone with an answer without it, kept
+# without an answer
 os_emergency_note() {
   case $1 in
-  *'"emergency_reason":'[1-9]*) [ -n "$(get os_emergency)" ] || status os_emergency "$(now)" "$OS_STUCK" ;;
+  *'"emergency_reason":'[1-9]*) [ -z "${2:-}" ] || [ -n "$(get os_emergency)" ] || status os_emergency "$(now)" "$OS_STUCK" ;;
   *'"result":'*) status os_emergency ;;
   esac
 }
-# what the OS says against the way back, from alarm.get and system.hold (asked once more after OS_RETRY s when neither
-# answers): its alarm on, the mower moved or taken (alarm), a hold that still runs (held), an emergency (emergency, with
-# anyway $1 only once it stood OS_STUCK s unbroken: it can't be reset there). what it doesn't answer or know: nothing
+# what the OS says against the way back, from alarm.get and system.hold (each asked once more after OS_RETRY s when it
+# doesn't answer): its alarm on, the mower moved or taken (alarm), a hold that still runs (held), an emergency (emergency,
+# with anyway $1 only once it stood OS_STUCK s unbroken: it can't be reset there). what it doesn't answer or know: nothing
 os_guard() {
   local a h u since
   a=$(os_rpc alarm.get)
   h=$(os_rpc system.hold)
-  if [ -z "$a$h" ]; then
+  if [ -z "$a" ] || [ -z "$h" ]; then
     sleep "$OS_RETRY"
-    a=$(os_rpc alarm.get)
-    h=$(os_rpc system.hold)
+    [ -n "$a" ] || a=$(os_rpc alarm.get)
+    [ -n "$h" ] || h=$(os_rpc system.hold)
   fi
-  os_emergency_note "$h"
+  os_emergency_note "$h" met
   if printf '%s' "$a" | grep -Eq '"result":\{.*"state":"(moved|taken)"'; then
     log "os: MowBite OS's alarm is on (the mower was moved or taken), it stays"
     outcome os error alarm
@@ -3247,7 +3251,16 @@ os_export() {
       outcome os error busy
       return 1
       ;;
-    *) log "os: its export failed ($rc), OpenMower keeps its map from before" ;;
+    *)
+      # (on after a stop halfway nothing asked the dock, and an export that fails doesn't say the mower is idle)
+      if ! docked; then
+        log "os: its export failed ($rc) and the mower isn't idle in the dock, MowBite OS stays"
+        status switch_os
+        outcome os error not_docked
+        return 1
+      fi
+      log "os: its export failed ($rc), OpenMower keeps its map from before"
+      ;;
     esac
   else
     log "os: MowBite OS doesn't run, OpenMower keeps its map from before"
