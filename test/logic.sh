@@ -1517,6 +1517,14 @@ pf_fresh
   [ "$(first 'compose pl up -d')" -lt "$(first '^seen openmower')" ] && [ "$(grep -c 'compose pl .* build svc' /fake/calls)" = 1 ] ||
   bad "first: not in its order: $(grep '^compose\|^seen' /fake/calls | tr '\n' '|')"
 ! grep -q '^pending_\|^changed_' /st/status && [ ! -e /stkpl/.env ] || bad "first: notes left or the planner's .env made: $(grep '^pending_\|^changed_' /st/status)"
+# (the schedule held until the planner is seen on it, and until it's back on its build before when it doesn't run)
+[ "$(first '^unhold')" -gt "$(first '^seen planner')" ] || bad "first: the schedule let go before the planner was seen: $(grep '^hold\|^unhold\|^seen' /fake/calls | tr '\n' '|')"
+pf_fresh
+: > /fake/nostart_planner
+(real && update_openmower)
+[ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(grep -c '^seen planner' /fake/calls)" -ge 2 ] &&
+  [ "$(first '^unhold')" -gt "$(grep -n '^seen planner' /fake/calls | sed -n 2p | cut -d: -f1)" ] ||
+  bad "first: the schedule let go before the planner was back: $(get openmower), $(grep '^hold\|^unhold\|^seen' /fake/calls | tr '\n' '|')"
 # another tag: OPENMOWER_VERSION in the planner's .env (made when there's none) and its image's tag go with it
 pf_fresh
 echo 'openmower latest' > "$CONF"
