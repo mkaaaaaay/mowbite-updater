@@ -93,8 +93,20 @@ mower() {
   echo "0 ${state:-UNREADABLE}"
 }
 docked() { [ "$(mower)" = 1 ]; }
-# OpenMower doesn't drive the mower: idle, in the dock or not, or no answer from it at all. no broker: no telling, so not
-quiet() { case $(mower) in 1 | "0 IDLE" | "0 unknown") return 0 ;; *) return 1 ;; esac; }
+# OpenMower's container is there and doesn't run
+om_stopped() {
+  case $(docker inspect -f '{{.State.Status}}' "$OM" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
+  return 1
+}
+# OpenMower doesn't drive the mower: idle, in the dock or not, or no answer from it at all. no broker: no telling, so not,
+# but while its container doesn't run (its legacy image has the broker in it)
+quiet() {
+  case $(mower) in
+  1 | "0 IDLE" | "0 unknown") return 0 ;;
+  "") om_stopped ;;
+  *) return 1 ;;
+  esac
+}
 # nothing drives the mower and nothing can send it out: idle in the dock, OpenMower removed for its update without a
 # copy, or OpenMower not answering while a build removed with it is missing (with OM_PLANNER=external it doesn't come up
 # without the planner)
@@ -2094,7 +2106,8 @@ nokeep_go() {
   [ "$remote" != - ] || remote=
   if [ "$way" = back ]; then pull=$prev tag=$ref; else pull=$target tag=$target; fi
   if exists "$OM"; then
-    [ -n "$held" ] || hold openmower || { outcome openmower error hold; return 1; }
+    # (no broker while its container doesn't run: none to hold the schedule on, and nothing drives the mower)
+    [ -n "$held" ] || { [ -z "$(mower)" ] && om_stopped; } || hold openmower || { outcome openmower error hold; return 1; }
     if ! quiet; then
       log "openmower: started on $tag and not seen running yet, the mower isn't idle: looked at again later"
       outcome openmower unconfirmed
