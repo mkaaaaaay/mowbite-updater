@@ -272,7 +272,7 @@ network.
   [Google Play](https://play.google.com/store/apps/details?id=io.github.mkaaaaaay.mowbite).
 - [MowBite OS](https://github.com/mkaaaaaay/mowbite-os): the software that runs the mower: positioning, mowing,
   docking and updates.
-- [MowBite OS installer](https://github.com/mkaaaaaay/mowbite-installer): puts MowBite OS on an Airseekers Tron over
+- [MowBite OS installer](https://github.com/mkaaaaaay/airseekers-tron-installer): puts MowBite OS on an Airseekers Tron over
   USB and takes it back to the vendor system.
 - [MowBite Planner](https://github.com/mkaaaaaay/mowbite-planner): the mowing planner, it keeps the whole mower away
   from edges and obstacles, not just its middle.
