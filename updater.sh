@@ -4211,10 +4211,7 @@ check_self() {
 COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
 count() {
   local day id m v a="" c=release
-  if [ "$(conf count 1)" != 1 ]; then
-    rm -f "$STATE/count_id" "$STATE/count_day"
-    return 0
-  fi
+  count_on || { uncount; return 0; }
   day=$(date +%F)
   [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy && ! os_host || return 0
   id=$(cat "$STATE/count_id" 2> /dev/null)
@@ -4224,7 +4221,7 @@ count() {
   fi
   echo "$day" > "$STATE/count_day"
   m=$(conf os_model "")
-  [ "$m" != none ] && valid "$m" '[a-z0-9-]{1,32}' || m=$(om_env_val HARDWARE_PLATFORM | tr '[:upper:]' '[:lower:]')
+  [ "$m" != none ] && valid "$m" '[a-z0-9_-]{1,32}' || m=$(om_env_val HARDWARE_PLATFORM | tr '[:upper:]' '[:lower:]')
   # (the counter takes no empty value)
   valid "$m" '[a-z0-9_-]{1,32}' || m=unknown
   v=$(get updater_release | sed 's/^v//')

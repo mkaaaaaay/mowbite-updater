@@ -239,6 +239,9 @@ om_channel() {
   echo "${e:-edge}"
 }
 auto() { [ "$(conf "$1_auto" 0)" = 1 ]; }
+# whether the mower is counted, and what goes when it isn't
+count_on() { [ "$(conf count 1)" = 1 ]; }
+uncount() { rm -f "$STATE/count_id" "$STATE/count_day"; }
 # the number of a new data copy or rollback tag: after the newest there ($1), also when the clock went back
 stamp() {
   local t

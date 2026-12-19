@@ -2826,7 +2826,6 @@ counted
   [ "$(tail -n1 /fake/count | sed 's/.*--post-data //')" = "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"2\",\"version\":\"abc1234\",\"channel\":\"main\"} https://count.mowbite.com/v1/report" ] ||
   bad "count: not with HARDWARE_PLATFORM and the commit, or a new id: $(tail -n1 /fake/count)"
 # nothing known: unknown, the counter takes no empty value
-echo none > /fake/os_model
 status updater_running '?' 2026-12-09
 rm "$STATE/count_day"
 (
@@ -2849,13 +2848,17 @@ counted
 rm -f /fake/os_busy
 ! grep -rqF "$id" "$STATE/log" "$STATE/status" 2> /dev/null || bad "count: its id in the log or the status"
 # the owner's count 0: nothing sent, its id deleted
-rm -f /fake/os_host
 echo 0 > /fake/count_on
 counted
 [ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_id" ] || bad "count: sent or its id kept with count 0"
 # with MowBite here its version along (without it left out, above): the one it says, without an answer the one it said
 # last on this image, unknown for one that never said it or says more than the counter takes
 rm -f /fake/count_on
+echo yardforce_nx60i > /fake/os_model
+counted
+tail -n1 /fake/count | grep -qF '"platform":"yardforce_nx60i",' || bad "count: a model with an underscore not by its name: $(tail -n1 /fake/count)"
+echo none > /fake/os_model
+rm "$STATE/count_day"
 mkdir -p /fake/c/mb
 echo sha256:mb1 > /fake/c/mb/image
 echo r/mb:latest > /fake/c/mb/ref
@@ -2866,17 +2869,17 @@ counted
 tail -n1 /fake/count | grep -qF '"channel":"main","app":"1.4.0-beta.21"}' || bad "count: MowBite's version not along: $(tail -n1 /fake/count)"
 rm "$STATE/count_day" /fake/mb_version
 counted
-[ "$(grep -c . /fake/count)" = 5 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"1.4.0-beta.21"}' ||
+[ "$(grep -c . /fake/count)" = 6 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"1.4.0-beta.21"}' ||
   bad "count: not the version MowBite said last: $(tail -n1 /fake/count)"
 rm "$STATE/count_day"
 status mowbite_version
 counted
-[ "$(grep -c . /fake/count)" = 6 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
+[ "$(grep -c . /fake/count)" = 7 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
   bad "count: not unknown for a MowBite that never said its version: $(tail -n1 /fake/count)"
 rm "$STATE/count_day"
 echo '{"version":"1000.2000.3000-aaaaaaaaaabbbbbbbbbbcccccccc"}' > /fake/mb_version
 counted
-[ "$(grep -c . /fake/count)" = 7 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
+[ "$(grep -c . /fake/count)" = 8 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
   bad "count: a version longer than the counter takes sent: $(tail -n1 /fake/count)"
 rm -rf /fake/bin/wget /fake/os_model /fake/mb_version /fake/c/mb
 status parts

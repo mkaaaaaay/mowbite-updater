@@ -140,7 +140,7 @@ POST)
     tmp=$(mktemp "$CONF.XXXXXX") || plain failed
     # (not counted: its id gone right away)
     if { [ -z "$out" ] || printf '%s\n' "$out"; } > "$tmp" && mv "$tmp" "$CONF"; then
-      [ "$(conf count 1)" = 1 ] || rm -f "$STATE/count_id" "$STATE/count_day"
+      count_on || uncount
       plain ok
     fi
     rm -f "$tmp"
@@ -221,7 +221,7 @@ GET)
   printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
   # the settings: each part's channel and whether it updates by itself, when
   printf '{"conf":{"at":"%s","days":"%s","picked":"%s","os":"%s","os_model":"%s"' "$(conf at 03:00 | jstr)" "$(conf days daily | jstr)" "$(conf picked none | jstr)" "$(conf os "" | jstr)" "$(conf os_model "" | jstr)"
-  printf ',"count":%s' "$(conf count 1 | grep -x '[01]' || echo 1)"
+  case $(conf count 1) in 0) printf ',"count":0' ;; *) printf ',"count":1' ;; esac
   for id in $(part_ids); do
     if [ "$id" = openmower ]; then ch=$(om_channel); else ch=$(channel "$id"); fi
     printf ',"%s":"%s","%s_auto":%s' "$id" "$(echo "$ch" | jstr)" "$id" "$(conf "${id}_auto" 0 | grep -x '[01]' || echo 0)"
