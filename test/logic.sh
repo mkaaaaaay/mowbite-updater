@@ -2792,13 +2792,16 @@ fi
 
 if [ "$only" = all ] || [ "$only" = count ]; then
 # the count: once a day with its id kept, the model picked or else HARDWARE_PLATFORM, the updater's release or commit,
-# nothing on a MowBite OS host or on the way there, nothing and its id deleted with the owner's count 0
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> /fake/count\n' > /fake/bin/wget
+# MowBite's version when it's a part here, nothing on a MowBite OS host or on the way there, nothing and its id deleted
+# with the owner's count 0
+printf '#!/bin/sh\ncase "$*" in *cgi-bin/version*) cat /fake/mb_version 2> /dev/null; exit ;; esac\nprintf "%%s\\n" "$*" >> /fake/count\n' > /fake/bin/wget
 chmod +x /fake/bin/wget
-rm -f "$STATE/count_id" "$STATE/count_day" /fake/count
+rm -f "$STATE/count_id" "$STATE/count_day" /fake/count /fake/mb_version
+status parts openmower:om:openmower
 counted() {
   (
     os_host() { [ -e /fake/os_host ]; }
+    url_of() { echo "http://mb$2"; }
     os_busy() { [ -e /fake/os_busy ]; }
     om_env_val() { [ "$1" = HARDWARE_PLATFORM ] && echo 2; }
     conf() { case $1 in os_model) cat /fake/os_model ;; count) cat /fake/count_on 2> /dev/null || echo "$2" ;; *) echo "$2" ;; esac; }
@@ -2850,7 +2853,34 @@ rm -f /fake/os_host
 echo 0 > /fake/count_on
 counted
 [ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_id" ] || bad "count: sent or its id kept with count 0"
-rm -f /fake/bin/wget /fake/os_model /fake/count_on
+# with MowBite here its version along (without it left out, above): the one it says, without an answer the one it said
+# last on this image, unknown for one that never said it or says more than the counter takes
+rm -f /fake/count_on
+mkdir -p /fake/c/mb
+echo sha256:mb1 > /fake/c/mb/image
+echo r/mb:latest > /fake/c/mb/ref
+status parts openmower:om:openmower mowbite:mb:image
+status mowbite_version
+echo '{"version":"1.4.0-beta.21"}' > /fake/mb_version
+counted
+tail -n1 /fake/count | grep -qF '"channel":"main","app":"1.4.0-beta.21"}' || bad "count: MowBite's version not along: $(tail -n1 /fake/count)"
+rm "$STATE/count_day" /fake/mb_version
+counted
+[ "$(grep -c . /fake/count)" = 5 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"1.4.0-beta.21"}' ||
+  bad "count: not the version MowBite said last: $(tail -n1 /fake/count)"
+rm "$STATE/count_day"
+status mowbite_version
+counted
+[ "$(grep -c . /fake/count)" = 6 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
+  bad "count: not unknown for a MowBite that never said its version: $(tail -n1 /fake/count)"
+rm "$STATE/count_day"
+echo '{"version":"1000.2000.3000-aaaaaaaaaabbbbbbbbbbcccccccc"}' > /fake/mb_version
+counted
+[ "$(grep -c . /fake/count)" = 7 ] && tail -n1 /fake/count | grep -qF '"channel":"main","app":"unknown"}' ||
+  bad "count: a version longer than the counter takes sent: $(tail -n1 /fake/count)"
+rm -rf /fake/bin/wget /fake/os_model /fake/mb_version /fake/c/mb
+status parts
+status mowbite_version
 fi
 
 [ $fails = 0 ]

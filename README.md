@@ -192,10 +192,11 @@ without a crash.
   in its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else
   OpenMower comes back as it was. The way back goes the same way and takes the OS's map along.
 - **Counted:** once a day, when it checks for updates, it tells `count.mowbite.com` that one more mower runs it: a
-  random id made on the mower (not from its hardware), "openmower", the model, its own version and channel. Nothing
-  else, no map, no place, no login. The counter keeps no IP addresses, only the last report of each id with its day
-  and the country it came from. Turn it off in MowBite's settings or with `count 0` (see the interface below), the id
-  is deleted then. On MowBite OS the OS counts itself, the updater doesn't.
+  random id made on the mower (not from its hardware), "openmower", the model, its own version and channel, and
+  MowBite's version when it runs on the mower. Nothing else, no map, no place, no login. The counter keeps no IP
+  addresses, only the last report of each id with its day and the country it came from. Turn it off in MowBite's
+  settings or with `count 0` (see the interface below), the id is deleted then. On MowBite OS the OS counts itself,
+  the updater doesn't.
 - **One updater per mower:** a second one on the same Docker waits until the first one is gone.
 - **Your stacks folder:** it works on the stacks in `/opt/stacks` (Dockge's folder). If yours are somewhere else, change
   both sides of that line in `compose.yaml`.

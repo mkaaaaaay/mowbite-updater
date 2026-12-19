@@ -4203,11 +4203,12 @@ check_self() {
 
 # the count of devices, unless the owner set count 0 (its id deleted then): once a day at a check, an https post of a
 # random id made and kept here (never from the hardware, never logged or in its status), "openmower", the model picked
-# or OpenMower's HARDWARE_PLATFORM, the updater's version and channel. nothing else, in the background, no second try.
+# or OpenMower's HARDWARE_PLATFORM, the updater's version and channel, MowBite's version when it's a part here. nothing
+# else, in the background, no second try.
 # MowBite OS counts itself: nothing while it runs or the switch is on its way
 COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
 count() {
-  local day id m v c=release
+  local day id m v a="" c=release
   if [ "$(conf count 1)" != 1 ]; then
     rm -f "$STATE/count_id" "$STATE/count_day"
     return 0
@@ -4227,8 +4228,14 @@ count() {
   v=$(get updater_release | sed 's/^v//')
   valid "$v" "$VERSION_RE" || { v=$(get updater_running | cut -d' ' -f1); c=main; }
   valid "$v" "$VERSION_RE|[0-9a-f]{7,40}" || v=unknown
+  # (left out without MowBite, the counter takes 40 characters)
+  if [ -n "$(box mowbite)" ]; then
+    a=$(version_of mowbite)
+    valid "$a" "$VERSION_RE" && [ ${#a} -le 40 ] || a=unknown
+    a=",\"app\":\"$a\""
+  fi
   timeout 20 wget -q -T 15 -O /dev/null --header 'Content-Type: application/json' \
-    --post-data "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"$m\",\"version\":\"$v\",\"channel\":\"$c\"}" \
+    --post-data "{\"id\":\"$id\",\"system\":\"openmower\",\"platform\":\"$m\",\"version\":\"$v\",\"channel\":\"$c\"$a}" \
     "$COUNT_URL" > /dev/null 2>&1 &
 }
 
