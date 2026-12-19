@@ -162,7 +162,7 @@ compose)
   [ "$a" = svc ] || exit 1
   [ -e $F/compose_fail ] && exit 1
   # (an up cut short while it makes it anew: no container under its name, there again with the next one)
-  [ -e $F/compose_drop ] && { mv $F/c/me $F/c/was; mv $F/compose_drop $F/dropped; exit 1; }
+  [ -e $F/compose_drop ] && { mv $F/c/me $F/c/was; rm $F/compose_drop; exit 1; }
   [ -d $F/c/me ] || mv $F/c/was $F/c/me
   r=$(cat $F/c/me/ref)
   id_of "$r" > $F/c/me/image
@@ -871,7 +871,7 @@ if [ "$only" != data ] && [ "$only" != nokeep ] && [ "$only" != os ]; then
 # second (at=), its page answers (page) until a second (until=))
 selfrun() {
   echo 0 > /fake/clock
-  rm -f /fake/starts /fake/page /fake/page_until /fake/crashloop /fake/compose_fail /fake/compose_drop /fake/dropped /fake/norestart /fake/start_at /st/status /st/log
+  rm -f /fake/starts /fake/page /fake/page_until /fake/crashloop /fake/compose_fail /fake/compose_drop /fake/norestart /fake/start_at /st/status /st/log
   box_at me sha256:old r/updater:latest
   printf 'r/updater:latest sha256:new r/updater@sha256:dnew\nr/updater:previous sha256:old r/updater@sha256:dold\n' > /fake/refs
   for o in "$@"; do

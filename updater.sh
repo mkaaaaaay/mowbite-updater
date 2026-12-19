@@ -2413,6 +2413,8 @@ os_channel() {
 }
 # the image of the OS's release offered
 os_ref() { get os_release | cut -d' ' -f2 | grep .; }
+# the sha256 of file $1, nothing for one that isn't there
+sha_of() { { sha256sum < "$1"; } 2> /dev/null | cut -d' ' -f1; }
 # file $2 of the OS's release $1 into $3, $4 bytes at most, all of it: none left when wget says it broke off
 os_get() {
   rm -f "$3.cut"
@@ -2459,7 +2461,7 @@ os_models_look() {
   # (also the ones kept from a look before)
   { read -r t sum < "$STATE/os.index/sums"; } 2> /dev/null
   for l in "models.txt ${t:--}" "models.json ${sum:--}"; do
-    [ "${l#* }" = - ] || [ "$({ sha256sum < "$d/${l%% *}"; } 2> /dev/null | cut -d' ' -f1)" = "${l#* }" ] && continue
+    [ "${l#* }" = - ] || [ "$(sha_of "$d/${l%% *}")" = "${l#* }" ] && continue
     log "os: ${l%% *} of $1 isn't the one its index names, not used"
     rm -rf "$d"
     status os_models -
@@ -2489,8 +2491,8 @@ os_models_look() {
     bytes=$(printf '%s' "$l" | sed -nE 's/.*"bytes": *([0-9]{1,7}) *[,}].*/\1/p')
     case $t in image/png) ext=png ;; image/svg+xml) ext=svg ;; *) continue ;; esac
     [ -n "$sum" ] && [ -n "$bytes" ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le $OS_MAX_PIC ] && [ $((all + bytes)) -le $OS_MAX_PICS ] || continue
-    if [ "$({ sha256sum < "$d/$k.$ext"; } 2> /dev/null | cut -d' ' -f1)" != "$sum" ]; then
-      os_get "$1" "$k.$ext" "$d/$k.$ext" "$bytes" && [ "$(sha256sum < "$d/$k.$ext" | cut -d' ' -f1)" = "$sum" ] || {
+    if [ "$(sha_of "$d/$k.$ext")" != "$sum" ]; then
+      os_get "$1" "$k.$ext" "$d/$k.$ext" "$bytes" && [ "$(sha_of "$d/$k.$ext")" = "$sum" ] || {
         rm -f "$d/$k.$ext"
         continue
       }

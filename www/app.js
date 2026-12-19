@@ -1139,7 +1139,7 @@ function twoTaps(key, label, question, go) {
     b.classList.toggle('danger', sure === key);
   };
   const b = h('button', {
-    class: 'control' + (sure === key ? ' danger' : ''),
+    class: 'control',
     'data-key': key,
     disabled: busy(),
     onclick: () => {
@@ -1164,7 +1164,8 @@ function twoTaps(key, label, question, go) {
       show();
       go();
     },
-  }, sure === key ? question : label);
+  }, label);
+  show();
   return b;
 }
 // folds kept as left while the page is built anew: open as tapped, else as its state says, and open while it has a bar
