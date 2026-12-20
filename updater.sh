@@ -1398,9 +1398,13 @@ om_saved_back() {
   set_om_version "$1" && keep_change openmower && log "openmower: VERSION in $(om_env) back to $1, as it was saved"
 }
 
-# when an image was made, to the second (utc, 2026-08-31T13:23:38: compared as text): one here, one in its registry
+# when an image was made, to the second (utc, 2026-08-31T13:23:38: compared as text): one here, one in its registry for
+# this machine's platform (each platform's is built at its own time)
 made_here() { docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | cut -c1-19; }
-made_there() { timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>/dev/null | sed -n 's/.*"created": *"\([^"]*\)".*/\1/p' | head -n1 | cut -c1-19; }
+made_there() {
+  { timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format "{{json (index .Image \"linux/$(arch)\").Created}}" 2>/dev/null ||
+    timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Image.Created}}' 2>/dev/null; } | tr -d '"' | grep -x '[0-9T:.Z-]*' | cut -c1-19
+}
 # OpenMower's last three version lines (major.minor) from its releases on github (their feed, no api limit; OM_RELEASES
 # another), each with when the image of its first release was made: "<line> <time>" a line, oldest first
 om_lines() {

@@ -1734,6 +1734,32 @@ rm -f /fake/omv /fake/asked
   [ ! -s /fake/pub ] || bad "hold: sent without one held: $(cat /fake/pub)"
   exit "$fails"
 ) || fails=$?
+# the version line of an image by when it was made for this machine's platform: an arm64 one made a minute before the
+# amd64 one of the same release is in that release's line
+mkdir -p /fake/bx
+cat > /fake/bx/docker << 'BX'
+#!/bin/sh
+[ "$1" = buildx ] || exec /fake/bin/docker "$@"
+case "$*" in
+*'linux/arm64'*) echo '"2026-11-21T15:23:06.795290945Z"' ;;
+*'linux/amd64'*) echo '"2026-11-21T15:23:49.937056587Z"' ;;
+*) printf '{\n  "linux/amd64": {\n    "created": "2026-11-21T15:23:49.937056587Z",\n  },\n  "linux/arm64": {\n    "created": "2026-11-21T15:23:06.795290945Z",\n' ;;
+esac
+BX
+chmod +x /fake/bx/docker
+(
+  PATH=/fake/bx:$PATH
+  arch() { echo arm64; }
+  om_lines() { printf '1.4 2026-09-03T10:00:00\n1.5 %s\n' "$(made_there r/om:1.5.0)"; }
+  made_here() { echo 2026-11-21T15:23:06; }
+  image_of() { echo sha256:om; }
+  [ "$(made_there r/om:1.5.0)" = 2026-11-21T15:23:06 ] || bad "the time of an image not for this machine's platform: $(made_there r/om:1.5.0)"
+  check_om_line r/om:1.5.0 r/om:edge
+  [ -z "$(get openmower_line)" ] || bad "an image of a release in the line before it: $(get openmower_line)"
+  exit "$fails"
+) || fails=$((fails + $?))
+rm -rf /fake/bx
+status openmower_line
 fi
 
 if [ "$only" = all ] || [ "$only" = os ]; then
