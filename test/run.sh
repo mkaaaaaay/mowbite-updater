@@ -175,7 +175,8 @@ img() {
     printf '#!/bin/sh\n[ -e /state/xbot-fail ] && exit 1\ncat /state/xbot.yaml 2> /dev/null\nexit 0\n' > "$dir/rosparam"
   fi
   {
-    echo 'FROM busybox:1.37-musl'
+    # (OpenMower on a base of its own, as on a mower: only what's built on it shares its layers)
+    if [ "$1" = om ]; then echo 'FROM busybox:1.37-uclibc'; else echo 'FROM busybox:1.37-musl'; fi
     echo "LABEL mbt.run=$P mbt.version=$1:$2"
     case $3 in
     run) printf 'RUN printf "#!/bin/sh\\necho ready\\necho MowBite Planner answers\\nexec sleep 100000\\n" > /start && chmod 755 /start\nCMD ["/start"]\n' ;;
