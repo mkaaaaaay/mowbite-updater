@@ -195,7 +195,7 @@ without a crash.
   while nothing of the switch goes on, and deletes it only with the mower idle in its dock. MowBite OS's image goes
   with its containers (its stack's files and data stay), the next switch downloads it again. OpenMower's image goes
   as when there's no room for both (and what's built on it, like the planner), only while its registry still has its
-  version: the way back downloads it again, only with room for it.
+  version and GitHub answers for what's built on it: the way back downloads it again, only with room for it.
 - **Counted:** once a day, when it checks for updates, it tells `count.mowbite.com` that one more mower runs it: a
   random id made on the mower (not from its hardware), "openmower", the model, its own version and channel, and
   MowBite's version when it runs on the mower. Nothing else, no map, no place, no login. The counter keeps no IP

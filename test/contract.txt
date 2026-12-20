@@ -70,7 +70,7 @@ form status <part> updated <unix s> <a release's tag or the commit>, of a build
 form status <part>_available yes|no|failed|unknown <its release's tag or its branch>, of a build
 form status <part>_release <its tag, v0.2.0>, none for its branch
 form status <part>_stable yes|no, also of the planner's build
-form status freed img:<id> refused <unix> not_docked|registry|keep
+form status freed img:<id> refused <unix> gone|not_docked|registry|github|keep
 form status freed img:<id>|all|cache done <unix> <MB free before> <after>
 form status nokeep_openmower rm|drop|new|back <new tag> <the one before by digest> <its tag> <the new one's digest, or -> [<its image id, or -> <why back>]
 form status openmower_missing <tries> <next try, unix s, or -> <new|back, what it downloads> <the new version> <the one before by its digest> <the tag it ran under> <its stack's folder, or ->

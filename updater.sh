@@ -2612,19 +2612,26 @@ room_mb() {
   echo $((${f:-0} + $(awk '$1 == "cache" || ($1 == "img" && ($5 == "dangling" || $5 == "unused")) {s += ($1 == "cache" ? $2 : $3)} END {printf "%d\n", s / 1048576}' "$STATE/room" 2> /dev/null || echo 0)))
 }
 # what goes with OpenMower's image when the way back downloads it again: os_prev (its version by its digest), os_holders
-# (the images on its layers), os_parts and os_wants (the builds on it, what each is built of again). 1 without os_prev,
-# 2 a build that can't be made again
+# (the images on its layers), os_parts (the builds on it). 1 without os_prev, 2 a container on it that isn't such a build
 om_drop_look() {
-  local img c p w
+  local img c p
   img=$(image_of "$OM")
-  os_prev=$(prev_of "$img" "$(repo_of "$(ref_of "$OM")")") os_holders='' os_parts='' os_wants=''
+  os_prev=$(prev_of "$img" "$(repo_of "$(ref_of "$OM")")") os_holders='' os_parts=''
   [ -n "$os_prev" ] || return 1
   os_holders=$(holders_of "$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$img" 2> /dev/null)")
   for c in $(boxes_on "$os_holders"); do
     [ "$c" != "$OM" ] || continue
     p=$(build_of "$c")
-    [ -n "$p" ] && [ "$(base_of "$c")" = "$(ref_of "$OM")" ] && w=$(rebuild_want "$p") || return 2
+    [ -n "$p" ] && [ "$(base_of "$c")" = "$(ref_of "$OM")" ] || return 2
     os_parts="$os_parts $p"
+  done
+}
+# os_wants: what each of os_parts is built of again (github asked). 1 for one without
+om_drop_wants() {
+  local p w
+  os_wants=''
+  for p in $os_parts; do
+    w=$(rebuild_want "$p") || return 1
     os_wants="$os_wants$p $w
 "
   done
@@ -2703,6 +2710,7 @@ os_look() {
     img=$(image_of "$OM")
     om_drop_look
     x=$?
+    [ $x -ne 0 ] || om_drop_wants || x=2
     if [ $x -eq 1 ] || ! in_registry "$os_prev"; then status os_switch no prev; return 1; fi
     have=$((have + $(image_bytes "$img") / 1048576))
     if [ "$have" -lt "$os_need" ]; then status os_switch no room "$os_need" "$have"; return 1; fi
@@ -4060,7 +4068,7 @@ check_room() {
 }
 
 # form: status freed img:<id>|all|cache done <unix> <MB free before> <after>
-# form: status freed img:<id> refused <unix> not_docked|registry|keep
+# form: status freed img:<id> refused <unix> gone|not_docked|registry|github|keep
 # what was asked to delete: one image from the list (all its tags, never forced), all of them but the ways back (rb-,
 # previous, before-, keep-: those one at a time) and the part that doesn't run, or the build cache. the list is made
 # again first: only what still nothing needs goes. the part that doesn't run only with the mower still: the OS's image
@@ -4072,6 +4080,11 @@ room_free() {
   check_room
   alive
   [ "$1" != img ] || kind=$(awk -v i="$2" '$1 == "img" && $2 == i {print $5}' "$STATE/room" 2> /dev/null)
+  if [ "$1" = img ] && [ -z "$kind" ]; then
+    status freed "$what" refused "$(now)" gone
+    log "room: $2 not deleted, it isn't on the list any more"
+    return 0
+  fi
   case $kind in os | openmower)
     if ! docked; then
       status freed "$what" refused "$(now)" not_docked
@@ -4091,6 +4104,11 @@ room_free() {
     if ! om_drop_look || ! in_registry "$os_prev"; then
       status freed "$what" refused "$(now)" registry
       log "room: OpenMower not deleted, its version can't be had from its registry right now"
+      return 0
+    fi
+    if ! om_drop_wants; then
+      status freed "$what" refused "$(now)" github
+      log "room: OpenMower not deleted, what's built on it can't be looked up on github right now"
       return 0
     fi
     if ! om_drop_note; then

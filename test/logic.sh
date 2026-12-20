@@ -2817,6 +2817,17 @@ om_room
   rm /fake/reg_gone
   [ "$(get freed | cut -d' ' -f1,2,4)" = "img:om refused registry" ] && [ -d /fake/c/om ] && [ -z "$(get os_drop)$(get gone_openmower)" ] ||
     bad "os: OpenMower's image deleted without its version in its registry: $(get freed)"
+  # (what's built on it looked up only when it's deleted: github not answering then turns it down)
+  (
+    want_of() { return 1; }
+    [ -n "$(om_spare)" ] || bad "os: OpenMower's image not offered while github doesn't answer"
+    room_free img om
+    [ "$(get freed | cut -d' ' -f1,2,4)" = "img:om refused github" ] && [ -d /fake/c/om ] && [ -d /fake/c/pl ] &&
+      [ -z "$(get os_drop)$(get gone_openmower)$(get gone_planner)" ] || bad "os: OpenMower's image deleted without github: $(get freed)"
+    exit "$fails"
+  ) || fails=$?
+  room_free img 0123456789ab
+  [ "$(get freed | cut -d' ' -f1,2,4)" = "img:0123456789ab refused gone" ] || bad "os: one not on the list said deleted: $(get freed)"
   room_free all
   [ -d /fake/c/om ] && grep -q '^sha256:om ' /fake/layers || bad "os: OpenMower's image deleted with all of it"
   : > /fake/calls

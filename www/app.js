@@ -441,6 +441,9 @@ const DE = {
   "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.":
     'Nicht gelöscht: Die OpenMower-Version lässt sich gerade nicht herunterladen, wird aber für den Rückweg gebraucht.',
   "Not deleted: couldn't save the details needed for switching back.": 'Nicht gelöscht: Die Angaben für den Rückweg ließen sich nicht speichern.',
+  "Not deleted: GitHub isn't answering right now, and switching back needs it to rebuild the planner.":
+    'Nicht gelöscht: GitHub antwortet gerade nicht, wird aber für den Rückweg gebraucht, um den Planer neu zu bauen.',
+  "Not deleted: it's no longer on the list. Tap Look again.": 'Nicht gelöscht: Es steht nicht mehr auf der Liste. Tippe auf „Neu ansehen“.',
   'Leftovers from building': 'Reste vom Bauen',
   'Leftovers from building (the planner)': 'Reste vom Bauen (Planer)',
   'The next build then takes longer and needs the internet.': 'Der nächste Bau dauert dann länger und braucht Internet.',
@@ -1936,6 +1939,8 @@ function roomFold() {
     : del === null && how === 'refused' ? h('p', {class: 'warn'}, tr({
       registry: "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.",
       keep: "Not deleted: couldn't save the details needed for switching back.",
+      github: "Not deleted: GitHub isn't answering right now, and switching back needs it to rebuild the planner.",
+      gone: "Not deleted: it's no longer on the list. Tap Look again.",
     }[x] || "Not deleted: the mower isn't idle in the dock."))
     : null;
   const sub = [free !== null && tr('{gb} GB free', {gb: fmt(free / 1024, 1)}), total + cache > 0 && tr('{size} can be freed', {size: size(total + cache)})]

@@ -1811,37 +1811,41 @@ until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' m
 look_os "endswith(' keep kept')" && ok "offered again, with the OS's data from before" ||
   bad "the offer afterwards: $(val "s.get('os_switch')")"
 
-# (the one that doesn't run offered to make room: on the OS OpenMower's image with the planner built on it, downloaded
-# and built again on the way back, then on OpenMower the OS's image with its containers, its stack's files kept)
+# (the one that doesn't run offered to make room: on OpenMower the OS's image with its containers, its stack's files
+# kept; on the OS OpenMower's image with the planner built on it, downloaded and built again on the way back, the OS's
+# image deleted then)
 spare() { val "next((i['id'] for i in d.get('room', {}).get('items', []) if i['kind'] == '$1'), '')"; }
 look_spare() {
   post room > /dev/null
   until_true "not d.get('requested') and not s.get('taken') and any(i['kind'] == '$1' for i in d.get('room', {}).get('items', []))" 120
 }
+look_spare os && ok "on OpenMower: the OS's image offered to make room" || bad "the OS's image not offered: $(val "d.get('room')")"
+osimg=$(docker inspect -f '{{.Image}}' "$P-os")
+id=$(spare os)
+post "free=img:$id" > /dev/null
+until_true "s.get('freed', '').startswith('img:$id ')" 120 && [ "$(val "s.get('freed', '').split(' ')[1]")" = "done" ] &&
+  ! docker inspect "$P-os" "$P-osmqtt" > /dev/null 2>&1 && ! docker image inspect "$osimg" > /dev/null 2>&1 &&
+  [ -s "$STACKS/mowbite-os/compose.yaml" ] && [ -d "$WORK/osdata" ] && [ "$(om_boxes)" = "$was" ] &&
+  ok "the OS's image and containers deleted, its files and data kept, OpenMower as it was" ||
+  bad "the OS deleted: $(val "s.get('freed')"), $(os_boxes)"
+look_os "endswith(' keep kept')" && [ "$(val "s.get('os_switch', '').split(' ')[1]")" != 0 ] &&
+  ok "offered again, to download it" || bad "the offer without its image: $(val "s.get('os_switch')")"
 post switch=os > /dev/null
 until_true "s.get('os', '').startswith('switched') and s.get('os_switch', '').startswith('on ')" 300 ||
   bad "the switch once more: $(val "s.get('os')"), $(val "s.get('os_switch')")"
 look_spare openmower && ok "on the OS: OpenMower's image offered to make room" || bad "OpenMower's image not offered: $(val "d.get('room')")"
 id=$(spare openmower)
 post "free=img:$id" > /dev/null
-until_true "s.get('freed', '').startswith('img:$id done')" 300 && ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 &&
-  ! docker image inspect "$om_ran" > /dev/null 2>&1 && [ -n "$(val "s.get('os_drop', '')")" ] &&
-  [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
+until_true "s.get('freed', '').startswith('img:$id ')" 300 && [ "$(val "s.get('freed', '').split(' ')[1]")" = "done" ] &&
+  ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
+  [ -n "$(val "s.get('os_drop', '')")" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "OpenMower and the planner deleted, the OS runs on, the way back noted" || bad "OpenMower deleted: $(val "s.get('freed')"), $(os_boxes)"
 post switch=openmower > /dev/null
 until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 900 && runs_on "$P-om" "$om_ran" &&
   [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] && [ -z "$(val "s.get('os_drop', '')")" ] &&
-  ok "back on OpenMower downloaded again, the planner built again" || bad "back after OpenMower deleted: $(val "s.get('os')"), $(os_boxes)"
-look_spare os && ok "on OpenMower: the OS's image offered to make room" || bad "the OS's image not offered: $(val "d.get('room')")"
-osimg=$(docker inspect -f '{{.Image}}' "$P-os")
-id=$(spare os)
-post "free=img:$id" > /dev/null
-until_true "s.get('freed', '').startswith('img:$id done')" 120 && ! docker inspect "$P-os" "$P-osmqtt" > /dev/null 2>&1 &&
-  ! docker image inspect "$osimg" > /dev/null 2>&1 && [ -s "$STACKS/mowbite-os/compose.yaml" ] && [ -d "$WORK/osdata" ] &&
-  [ "$(om_boxes)" = "$was" ] && ok "the OS's image and containers deleted, its files and data kept, OpenMower as it was" ||
-  bad "the OS deleted: $(val "s.get('freed')"), $(os_boxes)"
-look_os "endswith(' keep kept')" && [ "$(val "s.get('os_switch', '').split(' ')[1]")" != 0 ] &&
-  ok "offered again, to download it" || bad "the offer without its image: $(val "s.get('os_switch')")"
+  ! docker inspect "$P-os" > /dev/null 2>&1 &&
+  ok "back on OpenMower downloaded again, the planner built again, the OS's image deleted" ||
+  bad "back after OpenMower deleted: $(val "s.get('os')"), $(os_boxes)"
 
 # (counted once a day with its id kept, which shows nowhere else, and the version MowBite says)
 cid=$(docker exec "$P-updater" cat "$STATE/count_id" 2> /dev/null)
