@@ -1757,6 +1757,9 @@ chmod +x /fake/bx/docker
   [ "$(made_there r/om:1.5.0)" = 2026-11-21T15:23:06 ] || bad "the time of an image not for this machine's platform: $(made_there r/om:1.5.0)"
   check_om_line r/om:1.5.0 r/om:edge
   [ -z "$(get openmower_line)" ] || bad "an image of a release in the line before it: $(get openmower_line)"
+  # (an image for one platform only, made here: its time with an offset)
+  printf '#!/bin/sh\ncase "$*" in *linux/*) exit 1 ;; esac\necho %s\n' "'\"2026-12-20T12:30:10.680313998+01:00\"'" > /fake/bx/docker
+  [ "$(made_there r/om:f1)" = 2026-12-20T12:30:10 ] || bad "the time of an image for one platform with an offset: $(made_there r/om:f1)"
   exit "$fails"
 ) || fails=$((fails + $?))
 rm -rf /fake/bx

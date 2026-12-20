@@ -1403,7 +1403,7 @@ om_saved_back() {
 made_here() { docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | cut -c1-19; }
 made_there() {
   { timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format "{{json (index .Image \"linux/$(arch)\").Created}}" 2>/dev/null ||
-    timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Image.Created}}' 2>/dev/null; } | tr -d '"' | grep -x '[0-9T:.Z-]*' | cut -c1-19
+    timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Image.Created}}' 2>/dev/null; } | tr -d '"' | grep -x '[0-9T:.Z+-]*' | cut -c1-19
 }
 # OpenMower's last three version lines (major.minor) from its releases on github (their feed, no api limit; OM_RELEASES
 # another), each with when the image of its first release was made: "<line> <time>" a line, oldest first
