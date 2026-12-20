@@ -1814,16 +1814,20 @@ look_os "endswith(' keep kept')" && ok "offered again, with the OS's data from b
 # (the one that doesn't run offered to make room: on OpenMower the OS's image with its containers, its stack's files
 # kept; on the OS OpenMower's image with the planner built on it, downloaded and built again on the way back, the OS's
 # image deleted then)
-spare() { val "next((i['id'] for i in d.get('room', {}).get('items', []) if i['kind'] == '$1'), '')"; }
 look_spare() {
   post room > /dev/null
   until_true "not d.get('requested') and not s.get('taken') and any(i['kind'] == '$1' for i in d.get('room', {}).get('items', []))" 120
 }
+# the one of kind $1 on the list deleted within $2 s: 0 when that's done
+free_spare() {
+  local id
+  id=$(val "next((i['id'] for i in d.get('room', {}).get('items', []) if i['kind'] == '$1'), '')")
+  post "free=img:$id" > /dev/null
+  until_true "s.get('freed', '').startswith('img:$id ')" "$2" && [ "$(val "s.get('freed', '').split(' ')[1]")" = "done" ]
+}
 look_spare os && ok "on OpenMower: the OS's image offered to make room" || bad "the OS's image not offered: $(val "d.get('room')")"
 osimg=$(docker inspect -f '{{.Image}}' "$P-os")
-id=$(spare os)
-post "free=img:$id" > /dev/null
-until_true "s.get('freed', '').startswith('img:$id ')" 120 && [ "$(val "s.get('freed', '').split(' ')[1]")" = "done" ] &&
+free_spare os 120 &&
   ! docker inspect "$P-os" "$P-osmqtt" > /dev/null 2>&1 && ! docker image inspect "$osimg" > /dev/null 2>&1 &&
   [ -s "$STACKS/mowbite-os/compose.yaml" ] && [ -d "$WORK/osdata" ] && [ "$(om_boxes)" = "$was" ] &&
   ok "the OS's image and containers deleted, its files and data kept, OpenMower as it was" ||
@@ -1834,9 +1838,7 @@ post switch=os > /dev/null
 until_true "s.get('os', '').startswith('switched') and s.get('os_switch', '').startswith('on ')" 300 ||
   bad "the switch once more: $(val "s.get('os')"), $(val "s.get('os_switch')")"
 look_spare openmower && ok "on the OS: OpenMower's image offered to make room" || bad "OpenMower's image not offered: $(val "d.get('room')")"
-id=$(spare openmower)
-post "free=img:$id" > /dev/null
-until_true "s.get('freed', '').startswith('img:$id ')" 300 && [ "$(val "s.get('freed', '').split(' ')[1]")" = "done" ] &&
+free_spare openmower 300 &&
   ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
   [ -n "$(val "s.get('os_drop', '')")" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "OpenMower and the planner deleted, the OS runs on, the way back noted" || bad "OpenMower deleted: $(val "s.get('freed')"), $(os_boxes)"

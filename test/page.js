@@ -171,7 +171,7 @@ const STATUS = JSON.stringify({
   answer = {status: 200, text: JSON.stringify(room)};
   run('sure = null; asked = false');
   await run('load()');
-  let f = run('roomFold()');
+  const f = run('roomFold()');
   text = f.textContent;
   if (!text.includes('MowBite OS') || !text.includes('OpenMower (1.5.0)') || !text.includes('1.0 GB free before, 7.0 GB now')) bad('make room: ' + text);
   if (!text.includes('(3 MB)')) bad('make room: the part that does not run in all of it: ' + text);

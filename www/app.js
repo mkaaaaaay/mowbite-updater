@@ -1895,6 +1895,14 @@ const ROOM_NOTE = {
 // kept to go back to or the part that doesn't run: deleted one at a time, never with the rest
 const SPARE = ['os', 'openmower'];
 const WAY_BACK = ['rollback', 'planner', ...SPARE];
+// why one wasn't deleted (status freed ... refused <unix> <why>)
+const FREED_WHY = {
+  not_docked: "Not deleted: the mower isn't idle in the dock.",
+  registry: "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.",
+  keep: "Not deleted: couldn't save the details needed for switching back.",
+  github: "Not deleted: GitHub isn't responding right now, and switching back needs it to rebuild the planner.",
+  gone: 'Not deleted: it\'s no longer on the list. Tap "Look again".',
+};
 function roomName(refs, kind) {
   if (kind === 'os') return 'MowBite OS';
   if (refs === '-') return tr('an old version without a name');
@@ -1935,15 +1943,11 @@ function roomFold() {
     ? tr('Really delete? About {gb} GB free afterward.', {gb: gb(free + i.bytes / 1048576)}) : undefined);
   // (the last one: "done <unix> <MB before> <after>" or "refused <unix> <why>")
   const [, how, at, x, y] = S('freed').split(' ');
-  const freed = del === null && how === 'done' ? dim(tr('Deleted {t}: {before} GB free before, {after} GB now.', {t: when(at), before: gb(x), after: gb(y)}))
-    : del === null && how === 'refused' ? h('p', {class: 'warn'}, tr({
-      registry: "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.",
-      keep: "Not deleted: couldn't save the details needed for switching back.",
-      github: "Not deleted: GitHub isn't responding right now, and switching back needs it to rebuild the planner.",
-      gone: 'Not deleted: it\'s no longer on the list. Tap "Look again".',
-    }[x] || "Not deleted: the mower isn't idle in the dock."))
+  const freed = del !== null ? null
+    : how === 'done' ? dim(tr('Deleted {t}: {before} GB free before, {after} GB now.', {t: when(at), before: gb(x), after: gb(y)}))
+    : how === 'refused' ? h('p', {class: 'warn'}, tr(FREED_WHY[x] || FREED_WHY.not_docked))
     : null;
-  const sub = [free !== null && tr('{gb} GB free', {gb: fmt(free / 1024, 1)}), total + cache > 0 && tr('{size} can be freed', {size: size(total + cache)})]
+  const sub = [free !== null && tr('{gb} GB free', {gb: gb(free)}), total + cache > 0 && tr('{size} can be freed', {size: size(total + cache)})]
     .filter(Boolean)
     .join(', ');
   // (by itself when the mower runs out of room)

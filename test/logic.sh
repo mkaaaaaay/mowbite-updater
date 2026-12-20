@@ -1744,7 +1744,6 @@ cat > /fake/bx/docker << 'BX'
 case "$*" in
 *'linux/arm64'*) echo '"2026-11-21T15:23:06.795290945Z"' ;;
 *'linux/amd64'*) echo '"2026-11-21T15:23:49.937056587Z"' ;;
-*) printf '{\n  "linux/amd64": {\n    "created": "2026-11-21T15:23:49.937056587Z",\n  },\n  "linux/arm64": {\n    "created": "2026-11-21T15:23:06.795290945Z",\n' ;;
 esac
 BX
 chmod +x /fake/bx/docker
@@ -1758,7 +1757,11 @@ chmod +x /fake/bx/docker
   check_om_line r/om:1.5.0 r/om:edge
   [ -z "$(get openmower_line)" ] || bad "an image of a release in the line before it: $(get openmower_line)"
   # (an image for one platform only, made here: its time with an offset)
-  printf '#!/bin/sh\ncase "$*" in *linux/*) exit 1 ;; esac\necho %s\n' "'\"2026-12-20T12:30:10.680313998+01:00\"'" > /fake/bx/docker
+  cat > /fake/bx/docker << 'BX'
+#!/bin/sh
+case "$*" in *linux/*) exit 1 ;; esac
+echo '"2026-12-20T12:30:10.680313998+01:00"'
+BX
   [ "$(made_there r/om:f1)" = 2026-12-20T12:30:10 ] || bad "the time of an image for one platform with an offset: $(made_there r/om:f1)"
   exit "$fails"
 ) || fails=$((fails + $?))
@@ -2052,7 +2055,9 @@ rm /fake/os_room
 check_room
 os_look
 [ "$(get os_switch)" = "no room 2174 1000" ] || bad "os: room with OpenMower's image counted that isn't: $(get os_switch)"
-printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+# (OpenMower's and the OS's images as big as on a mower)
+big_sizes() { printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes; }
+big_sizes
 os_look
 [ "$(get os_switch)" = "yes 230 drop import" ] || bad "os: not offered with OpenMower deleted first: $(get os_switch)"
 echo r/om@sha256:dom > /fake/reg_gone
@@ -2679,7 +2684,7 @@ alone os os_resume
 os_fresh
 os_away
 echo 1000 > /fake/free
-printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+big_sizes
 alone os os_switch os
 [ "$(get os | cut -d' ' -f1)" = switched ] && [ ! -d /fake/c/om ] && [ ! -d /fake/c/pl ] && ! grep -q '^sha256:om \|^sha256:pl ' /fake/layers ||
   bad "os: not switched with OpenMower deleted: $(get os), $(policies)"
@@ -2710,7 +2715,7 @@ for w in quiet mute; do
   os_fresh
   os_away
   echo 1000 > /fake/free
-  printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+  big_sizes
   alone os os_switch os
   echo 0 > /fake/export
   echo '{"areas":["os"]}' > /fake/os_map
@@ -2741,7 +2746,7 @@ rm -f /fake/mute
 os_fresh
 os_away
 echo 1000 > /fake/free
-printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+big_sizes
 alone os os_switch os
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
@@ -2755,7 +2760,7 @@ rm -f /fake/nostart_planner
 os_fresh
 os_away
 echo 1000 > /fake/free
-printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+big_sizes
 : > /fake/stop_fail
 (
   build_done() { : > /fake/built; }
@@ -2767,7 +2772,7 @@ rm /fake/stop_fail
 os_fresh
 os_away
 echo 1000 > /fake/free
-printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+big_sizes
 (
   os_clear() { : > /fake/pull_fail; }
   alone os os_switch os
@@ -2777,15 +2782,12 @@ rm -f /fake/pull_fail
 
 # on the OS with OpenMower's image kept: that offered to make room while nothing goes on, deleted only with the mower
 # still and its version in its registry, as with OpenMower deleted first then, the way back only with room for it
-om_room() {
-  os_fresh
-  printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
-  alone os os_switch os
-  echo 0 > /fake/export
-  echo '{"areas":["os"]}' > /fake/os_map
-  echo '{"lost": []}' > /fake/os_report
-}
-om_room
+os_fresh
+big_sizes
+alone os os_switch os
+echo 0 > /fake/export
+echo '{"areas":["os"]}' > /fake/os_map
+echo '{"lost": []}' > /fake/os_report
 (
   check_room() { { echo "cache 0"; om_spare | while read -r i b; do echo "img ${i#sha256:} $b r/om:edge openmower"; done; } > "$STATE/room"; }
   [ "$(get os | cut -d' ' -f1)" = switched ] && [ "$(om_spare)" = "sha256:om 5800000000" ] || bad "os: OpenMower's image not offered on the OS: $(get os), $(om_spare)"
