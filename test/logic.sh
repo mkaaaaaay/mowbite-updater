@@ -2828,6 +2828,20 @@ echo '{"lost": []}' > /fake/os_report
       [ -z "$(get os_drop)$(get gone_openmower)$(get gone_planner)" ] || bad "os: OpenMower's image deleted without github: $(get freed)"
     exit "$fails"
   ) || fails=$?
+  # (the way back's note that can't be written: nothing deleted, none of the notes kept)
+  (
+    status_set() {
+      local key="$1"
+      shift
+      [ "$key" != os_drop ] || [ $# -eq 0 ] || return 1
+      sed -i "/^$key /d" "$STATUS"
+      [ $# -eq 0 ] || echo "$key $*" >> "$STATUS"
+    }
+    room_free img om
+    [ "$(get freed | cut -d' ' -f1,2,4)" = "img:om refused keep" ] && [ -d /fake/c/om ] && [ -d /fake/c/pl ] &&
+      [ -z "$(get os_drop)$(get gone_openmower)$(get gone_planner)" ] || bad "os: OpenMower's image deleted without its way back noted: $(get freed)"
+    exit "$fails"
+  ) || fails=$?
   room_free img 0123456789ab
   [ "$(get freed | cut -d' ' -f1,2,4)" = "img:0123456789ab refused gone" ] || bad "os: one not on the list said deleted: $(get freed)"
   room_free all

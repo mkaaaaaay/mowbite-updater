@@ -3089,12 +3089,12 @@ os_drop() {
   status switch_os os pull
 }
 # OpenMower's container and the builds on it noted gone with what's built of them again, os_drop with what om_drop_look
-# found. 1 when one can't be noted
+# found. 1 when one can't be noted, none of them kept then
 om_drop_note() {
   local p ok=1
   for p in $os_parts openmower; do gone_note "$p" "$(printf '%s' "$os_wants" | sed -n "s/^$p //p")" || ok=; done
   # shellcheck disable=SC2086
-  [ -n "$ok" ] && { status os_drop "$os_prev" "$(ref_of "$OM")" $os_holders; return 0; }
+  [ -n "$ok" ] && status os_drop "$os_prev" "$(ref_of "$OM")" $os_holders && return 0
   for p in $os_parts openmower; do status "gone_$p"; done
   status os_drop
   return 1
