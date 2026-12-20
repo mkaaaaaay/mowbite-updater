@@ -11,12 +11,12 @@ fail=0
 ok() { echo "$1 ok"; }
 bad() { echo "$1 FAILED${2:+: $2}"; fail=1; }
 
-if docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.11.0 -s sh -e SC1091,SC3043,SC2034,SC2015,SC2016,SC2153 \
-  /mnt/updater.sh /mnt/lib.sh /mnt/self.sh /mnt/calib.sh /mnt/data.sh /mnt/www/cgi-bin/updater /mnt/www/cgi-bin/index.cgi /mnt/test/run.sh /mnt/test/data.sh /mnt/test/logic.sh /mnt/test/static.sh /mnt/test/contract.sh /mnt/test/release.sh; then
-  ok shellcheck
-else
-  bad shellcheck
-fi
+# (a file at a time with 2 GB at most: all in one call takes over 4 GB)
+sc=0
+for f in updater.sh lib.sh self.sh calib.sh data.sh www/cgi-bin/updater www/cgi-bin/index.cgi test/run.sh test/data.sh test/logic.sh test/static.sh test/contract.sh test/release.sh; do
+  docker run --rm --memory 2g --memory-swap 2g -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.11.0 -s sh -e SC1091,SC3043,SC2034,SC2015,SC2016,SC2153 "/mnt/$f" || sc=1
+done
+if [ $sc = 0 ]; then ok shellcheck; else bad shellcheck; fi
 if node --check www/app.js; then ok app.js; else bad app.js; fi
 if node test/page.js; then ok page.js; else bad page.js; fi
 if sh test/data.sh; then ok data.sh; else bad data.sh; fi

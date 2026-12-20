@@ -1676,8 +1676,8 @@ box_at om sha256:loc r/om:mine
 rm -f /fake/omv /fake/asked
 (
   om_version() {
-    n=$(($(cat /fake/omv 2> /dev/null || echo 0) + 1)) && echo $n > /fake/omv
-    [ $n -gt 1 ] || echo mine
+    n=$(($(cat /fake/omv 2> /dev/null || echo 0) + 1)) && echo "$n" > /fake/omv
+    [ "$n" -gt 1 ] || echo mine
   }
   remote_digest() { echo "$1" >> /fake/asked; }
   update_openmower
@@ -2426,7 +2426,7 @@ for w in none null own silent back refused never; do
         ;;
       sound.speaker)
         echo "$2" >> /tmp/sc
-        if [ $w = refused ]; then echo '{"jsonrpc":"2.0","error":{"code":-32004,"message":"held"},"id":"x"}'; else l ',"board_sounds":"pending"'; fi
+        if [ "$w" = refused ]; then echo '{"jsonrpc":"2.0","error":{"code":-32004,"message":"held"},"id":"x"}'; else l ',"board_sounds":"pending"'; fi
         ;;
       esac
     }
@@ -2899,7 +2899,7 @@ status os_ran x
   n=0
   os_pull() {
     n=$((n + 1))
-    [ $n -lt 5 ] || { : > /fake/looped; exit 3; }
+    [ "$n" -lt 5 ] || { : > /fake/looped; exit 3; }
   }
   os_on
 )
