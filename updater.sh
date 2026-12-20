@@ -1958,6 +1958,8 @@ gone_note() {
     l=$(docker inspect -f "$COMPOSE_LABELS" "$c" 2>/dev/null) && s=$(service "$c") || return 1
   [ -n "$ref" ] && [ -n "$s" ] && [ -n "${l%%|*}" ] || return 1
   [ "$st" = running ] || st=stopped
+  # (stopped for MowBite OS: as it was before)
+  get os_ran | tr ' ' '\n' | grep -qx "$c:[^:]*:running" && st=running
   # shellcheck disable=SC2086
   status "gone_$1" "$c" "$ref" "$st" "$l" "$s" $2
   [ -n "$(get "gone_$1")" ]
@@ -2603,6 +2605,47 @@ os_kept() {
     exit 3' > /dev/null 2>&1
 }
 
+# MB free and what nothing needs, the build cache and the images, as check_room listed them
+room_mb() {
+  local f
+  f=$(free_mb)
+  echo $((${f:-0} + $(awk '$1 == "cache" || ($1 == "img" && ($5 == "dangling" || $5 == "unused")) {s += ($1 == "cache" ? $2 : $3)} END {printf "%d\n", s / 1048576}' "$STATE/room" 2> /dev/null || echo 0)))
+}
+# what goes with OpenMower's image when the way back downloads it again: os_prev (its version by its digest), os_holders
+# (the images on its layers), os_parts and os_wants (the builds on it, what each is built of again). 1 without os_prev,
+# 2 a build that can't be made again
+om_drop_look() {
+  local img c p w
+  img=$(image_of "$OM")
+  os_prev=$(prev_of "$img" "$(repo_of "$(ref_of "$OM")")") os_holders='' os_parts='' os_wants=''
+  [ -n "$os_prev" ] || return 1
+  os_holders=$(holders_of "$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$img" 2> /dev/null)")
+  for c in $(boxes_on "$os_holders"); do
+    [ "$c" != "$OM" ] || continue
+    p=$(build_of "$c")
+    [ -n "$p" ] && [ "$(base_of "$c")" = "$(ref_of "$OM")" ] && w=$(rebuild_want "$p") || return 2
+    os_parts="$os_parts $p"
+    os_wants="$os_wants$p $w
+"
+  done
+}
+# OpenMower's image while MowBite OS runs in its place, nothing goes on and the way back keeps it: to make room with, the
+# way back downloads it again then (as with drop). its id and bytes
+om_spare() {
+  local img
+  [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -n "$(get os_ran)" ] && [ -z "$(get switch_os)$(get os_drop)" ] && ! nokeep_busy &&
+    exists "$OM" && ! running "$OM" && running "$(os_box os)" && om_drop_look || return 0
+  img=$(image_of "$OM")
+  echo "$img $(image_bytes "$img")"
+}
+# the OS's images while OpenMower runs in its place and nothing of the OS goes on: to make room with, deleted with its
+# stack's containers (its files and data_dir stay, the way there downloads it again)
+os_spare() {
+  [ -n "$(get os_stack)" ] && [ "$(kind openmower)" = openmower ] && running "$OM" && ! os_busy && ! nokeep_busy &&
+    [ -z "$(docker ps -q --filter "label=com.docker.compose.project=$(get os_stack)" 2> /dev/null)" ] || return 0
+  docker images -q --no-trunc "$OS_REPO" 2> /dev/null | sort -u
+}
+
 # form: status os_switch yes <MB downloaded> keep|drop import|kept
 # form: status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 # form: status os_switch on <since, unix s>
@@ -2612,7 +2655,7 @@ os_kept() {
 # mower_params.yaml, kept: its data_dir has its own from before. for the way there os_way, os_need (MB free it needs),
 # os_new, os_env_now, os_prev, os_holders (what goes with drop), os_parts and os_wants (the builds on it)
 os_look() {
-  local ref img mb have x c p w ros params dd=''
+  local ref img mb have x ros params dd=''
   if os_busy; then
     os_safety
     return 1
@@ -2653,26 +2696,17 @@ os_look() {
     mb=$(layers_mb "$STATE/os.layers")
     os_need=$(pull_mb "$STATE/os.layers")
   fi
-  # (what's free, the build cache and the images nothing needs, as check_room listed them)
-  have=$(free_mb)
-  have=$((${have:-0} + $(awk '$1 == "cache" || ($1 == "img" && ($5 == "dangling" || $5 == "unused")) {s += ($1 == "cache" ? $2 : $3)} END {printf "%d\n", s / 1048576}' "$STATE/room" 2> /dev/null || echo 0)))
+  have=$(room_mb)
   if [ "$os_need" -le "$have" ]; then
     os_way=keep
   else
     img=$(image_of "$OM")
-    os_prev=$(prev_of "$img" "$(repo_of "$(ref_of "$OM")")")
-    if [ -z "$os_prev" ] || ! in_registry "$os_prev"; then status os_switch no prev; return 1; fi
+    om_drop_look
+    x=$?
+    if [ $x -eq 1 ] || ! in_registry "$os_prev"; then status os_switch no prev; return 1; fi
     have=$((have + $(image_bytes "$img") / 1048576))
     if [ "$have" -lt "$os_need" ]; then status os_switch no room "$os_need" "$have"; return 1; fi
-    os_holders=$(holders_of "$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$img" 2> /dev/null)")
-    for c in $(boxes_on "$os_holders"); do
-      [ "$c" != "$OM" ] || continue
-      p=$(build_of "$c")
-      [ -n "$p" ] && [ "$(base_of "$c")" = "$(ref_of "$OM")" ] && w=$(rebuild_want "$p") || { status os_switch no prev; return 1; }
-      os_parts="$os_parts $p"
-      os_wants="$os_wants$p $w
-"
-    done
+    [ $x -eq 0 ] || { status os_switch no prev; return 1; }
     os_way=drop
   fi
   # (the image not here: its data_dir as the stack's .env from before says)
@@ -2744,7 +2778,7 @@ os_guard() {
 }
 
 # form: status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map|old [lost]
-# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
+# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
 # a tap on its card: to MowBite OS (os) or back to OpenMower (openmower, anyway: with an emergency on the OS that
 # can't be reset)
 os_switch() {
@@ -2761,7 +2795,7 @@ os_switch() {
 # form: status os_data <the folder of OpenMower's data kept before>
 # the way there: the offer once more, the schedule, the dock, OpenMower's data kept and what it needs noted, then on
 os_there() {
-  local at p ok=1
+  local at
   progress os prepare
   check_room
   if ! os_look; then
@@ -2795,10 +2829,7 @@ os_there() {
   status os_env $os_env_now
   status os_image "$(os_ref)" - "$os_need" "$os_new"
   if [ "$os_way" = drop ]; then
-    for p in $os_parts openmower; do gone_note "$p" "$(printf '%s' "$os_wants" | sed -n "s/^$p //p")" || ok=; done
-    # shellcheck disable=SC2086
-    status os_drop "$os_prev" "$(ref_of "$OM")" $os_holders
-    if [ -z "$ok" ]; then
+    if ! om_drop_note; then
       os_off
       log "os: what it needs to bring OpenMower back can't be noted, OpenMower stays"
       outcome os error keep
@@ -2813,7 +2844,7 @@ os_there() {
 }
 # the way back: on the OS idle in the dock or not running, or on from where it stopped
 os_back() {
-  local c
+  local c need have
   case $(get switch_os) in
   "")
     if [ -z "$(get os_ran)" ]; then
@@ -2833,6 +2864,22 @@ os_back() {
       log "os: OpenMower's version can't be had from its registry right now, MowBite OS stays"
       outcome os error registry
       return 1
+    fi
+    # (with drop: its version needs room, the OS's image is deleted first)
+    if [ -n "$(get os_drop)" ]; then
+      layers "$(get os_drop | cut -d' ' -f1)" > "$STATE/om.layers"
+      need=$(pull_mb "$STATE/om.layers")
+      check_room
+      have=$(($(room_mb) + $(image_bytes "$(get os_image | cut -d' ' -f1)") / 1048576))
+      if [ ! -s "$STATE/om.layers" ]; then
+        log "os: OpenMower's version can't be had from its registry right now, MowBite OS stays"
+        outcome os error registry
+        return 1
+      elif [ "$need" -gt "$have" ]; then
+        log "os: OpenMower's version needs about $need MB, $have MB can be had, MowBite OS stays"
+        outcome os error room "$need" "$have"
+        return 1
+      fi
     fi
     log "os: MowBite OS -> OpenMower"
     status switch_os openmower export
@@ -3028,24 +3075,37 @@ os_stop() {
 # drop: OpenMower's container and the builds on it removed (noted before), its image and what's built on it deleted,
 # the build cache and what nothing uses cleared. its way back looked at once more while it's still there
 os_drop() {
-  local p c i x
   progress os drop
-  # shellcheck disable=SC2046
-  set -- $(get os_drop)
-  if exists "$OM" && ! in_registry "$1"; then
-    log "os: $1 can't be had from its registry right now, nothing deleted"
+  if exists "$OM" && ! in_registry "$(get os_drop | cut -d' ' -f1)"; then
+    log "os: $(get os_drop | cut -d' ' -f1) can't be had from its registry right now, nothing deleted"
     os_undo error registry
     return 1
   fi
+  om_drop || { os_undo error stop; return 1; }
+  os_clear
+  status switch_os os pull
+}
+# OpenMower's container and the builds on it noted gone with what's built of them again, os_drop with what om_drop_look
+# found. 1 when one can't be noted
+om_drop_note() {
+  local p ok=1
+  for p in $os_parts openmower; do gone_note "$p" "$(printf '%s' "$os_wants" | sed -n "s/^$p //p")" || ok=; done
+  # shellcheck disable=SC2086
+  status os_drop "$os_prev" "$(ref_of "$OM")" $os_holders
+  [ -n "$ok" ]
+}
+# the containers noted gone removed, then os_drop's images (twice: one on another goes the second time)
+om_drop() {
+  local p c i x
   for p in $(noted) openmower; do
     c=$(get "gone_$p" | cut -d' ' -f1)
     [ -n "$c" ] && exists "$c" || continue
-    box_rm "$c" || { log "os: $c can't be removed"; os_undo error stop; return 1; }
+    box_rm "$c" || { log "os: $c can't be removed"; return 1; }
   done
+  # shellcheck disable=SC2046
+  set -- $(get os_drop)
   shift 2
   for i in 1 2; do for x in "$@"; do drop_image "$x"; done; done
-  os_clear
-  status switch_os os pull
 }
 # the OS's stack in its folder next to the others, with their owner, started with its profile: its broker and the OS,
 # their containers made anew (a stopped one keeps its log and its health's log from the time before)
@@ -3967,10 +4027,12 @@ function field(k,    v) {
 # the images the containers run on, there and stopped
 images_used() { docker ps -aq | xargs -r timeout $T_UP docker inspect -f '{{.Image}}' 2>/dev/null | tr '\n' ' '; }
 # one line per image: img <id> <bytes> <its tags, comma separated, or -> <kind>, then: cache <bytes> (what clearing it
-# frees: the entries no image shares). the way back of a part not seen running yet isn't listed
+# frees: the entries no image shares). the way back of a part not seen running yet isn't listed. the part that doesn't
+# run as os_spare and om_spare say (os, openmower)
 check_room() {
-  local df out p only=
+  local df out p only='' os om
   used=" $(images_used) "
+  os=" $(os_spare | tr '\n' ' ') " om=$(om_spare)
   named=" $(compose_refs | tr '\n' ' ') $(for p in $(part_ids); do get "pending_$p" | cut -d' ' -f1; done | tr '\n' ' ') "
   # (a test on a pc with images and containers of its own: only the ones with this label, TEST_LABEL=<key>=<value>)
   [ -n "${TEST_LABEL:-}" ] && only=" $(docker images -q --no-trunc --filter "label=$TEST_LABEL" | sort -u | tr '\n' ' ') "
@@ -3979,14 +4041,16 @@ check_room() {
   docker system df -v --format '{{json .Images}}\n{{json .BuildCache}}' > "$df" 2>/dev/null
   # (next to the list it replaces: moved in place whole, its page never reads half of it)
   out=$(mktemp "$STATE/room.XXXXXX") || { rm -f "$df"; return; }
-  sed -n 1p "$df" | sed 's/^\[//; s/\]$//; s/},{/}\n{/g' | awk -v used="$used" -v named="$named" -v only="$only" "$bytes_awk"'
+  sed -n 1p "$df" | sed 's/^\[//; s/\]$//; s/},{/}\n{/g' | awk -v used="$used" -v named="$named" -v only="$only" -v os="$os" -v om="$om" "$bytes_awk"'
     {
       id = field("ID"); repo = field("Repository"); tag = field("Tag"); ref = repo ":" tag
       if (id == "" || (only != "" && !index(only, " " id " "))) next
-      if (field("Containers") != "0" || index(used, " " id " ") || (repo != "<none>" && index(named, " " ref " "))) { keep[id] = 1; next }
-      size[id] = bytes(field("UniqueSize"))
+      spare = index(os, " " id " ") ? "os" : om != "" && index(om, id " ") == 1 ? "openmower" : ""
+      if (!spare && (field("Containers") != "0" || index(used, " " id " ") || (repo != "<none>" && index(named, " " ref " ")))) { keep[id] = 1; next }
+      # (OpenMower whole: the builds on it share its layers)
+      size[id] = spare == "openmower" ? substr(om, length(id) + 2) : bytes(field("UniqueSize"))
       if (repo != "<none>") refs[id] = refs[id] (refs[id] == "" ? "" : ",") ref
-      k = repo == "<none>" ? "dangling" : tag ~ /^rb-|^previous$|^keep-/ ? "rollback" : tag ~ /^before-/ ? "planner" : tag ~ /^prev-/ ? "old" : "unused"
+      k = spare != "" ? spare : repo == "<none>" ? "dangling" : tag ~ /^rb-|^previous$|^keep-/ ? "rollback" : tag ~ /^before-/ ? "planner" : tag ~ /^prev-/ ? "old" : "unused"
       if (kind[id] == "" || kind[id] == "unused") kind[id] = k
     }
     END { for (id in size) if (!keep[id]) print "img", substr(id, 8, 12), size[id], (refs[id] == "" ? "-" : refs[id]), kind[id] }' > "$out"
@@ -3995,23 +4059,57 @@ check_room() {
   mv "$out" "$STATE/room"
 }
 
+# form: status freed img:<id>|all|cache done <unix> <MB free before> <after>
+# form: status freed img:<id> refused <unix> not_docked|registry|keep
 # what was asked to delete: one image from the list (all its tags, never forced), all of them but the ways back (rb-,
-# previous, before-, keep-: those one at a time), or the build cache. the list is made again first: only what still
-# nothing needs goes
+# previous, before-, keep-: those one at a time) and the part that doesn't run, or the build cache. the list is made
+# again first: only what still nothing needs goes. the part that doesn't run only with the mower still: the OS's image
+# with its stack's containers, OpenMower's as with drop (its version in its registry)
 room_free() {
+  local what="$1${2:+:$2}" kind='' p
   alive
   before=$(free_mb)
   check_room
   alive
-  case $1 in
-  cache)
+  [ "$1" != img ] || kind=$(awk -v i="$2" '$1 == "img" && $2 == i {print $5}' "$STATE/room" 2> /dev/null)
+  case $kind in os | openmower)
+    if ! docked; then
+      status freed "$what" refused "$(now)" not_docked
+      log "room: $kind not deleted, the mower isn't idle in the dock"
+      return 0
+    fi
+    ;;
+  esac
+  case $1:$kind in
+  img:os)
+    # shellcheck disable=SC2046
+    docker rm $(docker ps -aq --filter "label=com.docker.compose.project=$(get os_stack)" 2> /dev/null) > /dev/null 2>&1
+    drop_image "$2"
+    ;;
+  img:openmower)
+    # (as with drop: noted first, the way back makes it again from its registry)
+    if ! om_drop_look || ! in_registry "$os_prev"; then
+      status freed "$what" refused "$(now)" registry
+      log "room: OpenMower not deleted, its version can't be had from its registry right now"
+      return 0
+    fi
+    if ! om_drop_note; then
+      for p in $os_parts openmower; do status "gone_$p"; done
+      status os_drop
+      status freed "$what" refused "$(now)" keep
+      log "room: OpenMower not deleted, what the way back needs can't be noted"
+      return 0
+    fi
+    om_drop || log "room: OpenMower not deleted all of it, the way back makes it again"
+    ;;
+  cache:)
     docker builder prune -af > /dev/null 2>&1
     log "room: build cache cleared"
     ;;
-  img | all)
+  *)
     grep '^img ' "$STATE/room" 2>/dev/null | while read -r _ id _ refs kind; do
       if [ "$1" = all ]; then
-        case $kind in rollback | planner) continue ;; esac
+        case $kind in rollback | planner | os | openmower) continue ;; esac
       elif [ "$id" != "$2" ]; then
         continue
       fi
@@ -4027,6 +4125,7 @@ room_free() {
   alive
   check_room
   status disk_free "$(free_mb)"
+  status freed "$what" "done" "$(now)" "$before" "$(free_mb)"
   log "room: $(($(free_mb) - before)) MB more free, $(free_mb) MB free"
 }
 

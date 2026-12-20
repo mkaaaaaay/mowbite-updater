@@ -156,6 +156,29 @@ const STATUS = JSON.stringify({
   await wait(650);
   b.click();
   if (went !== 1) bad('two taps: taken while busy');
+
+  // make room: the part that doesn't run by its name, the room after it in its question, never with the rest, and the
+  // room before and after the last delete
+  const find = (e, key) => (e.attrs && e.attrs['data-key'] === key ? e : (e.kids || []).map((k) => k instanceof El && find(k, key)).find(Boolean));
+  const room = JSON.parse(STATUS);
+  room.status = {...room.status, disk_free: '1024', freed: 'img:bbbbbbbbbbbb done ' + Math.floor(Date.now() / 1000) + ' 1024 7168'};
+  room.room.items = [
+    {id: 'aaaaaaaaaaaa', bytes: 1073741824, refs: '-', kind: 'os'},
+    {id: 'bbbbbbbbbbbb', bytes: 5368709120, refs: 'ghcr.io/x/open_mower_ros:1.5.0', kind: 'openmower'},
+    {id: 'cccccccccccc', bytes: 1000000, refs: '-', kind: 'dangling'},
+    {id: 'dddddddddddd', bytes: 2000000, refs: '-', kind: 'dangling'},
+  ];
+  answer = {status: 200, text: JSON.stringify(room)};
+  run('sure = null; asked = false');
+  await run('load()');
+  let f = run('roomFold()');
+  text = f.textContent;
+  if (!text.includes('MowBite OS') || !text.includes('OpenMower (1.5.0)') || !text.includes('1.0 GB free before, 7.0 GB now')) bad('make room: ' + text);
+  if (!text.includes('(3 MB)')) bad('make room: the part that does not run in all of it: ' + text);
+  b = find(f, 'img:aaaaaaaaaaaa');
+  b.click();
+  if (b.textContent !== 'Really delete? About 2.0 GB free afterward.') bad('make room: the room after it not asked: ' + b.textContent);
+  run('sure = null');
   process.exit(fails ? 1 : 0);
 })().catch((e) => {
   console.log('page.js: ' + (e && e.stack ? e.stack : e));

@@ -41,7 +41,8 @@ echo "$*" >> $F/calls
 c() { [ -d "$F/c/$1" ] || { echo; exit 1; }; cat "$F/c/$1/$2" 2> /dev/null; }
 # (a new start each time it's asked)
 start() { n=$(($(cat $F/n 2> /dev/null || echo 0) + 1)) && echo $n > $F/n && echo "s$n" > "$F/c/$1/started"; }
-id_of() { awk -v r="$1" '$1 == r || $2 == r {print $2; exit}' $F/refs; }
+# (an image's id short too, without sha256:)
+id_of() { awk -v r="$1" '$1 == r || $2 == r || $2 == "sha256:" r {print $2; exit}' $F/refs; }
 img() { id_of "$1" | grep . || awk -v i="$1" '$1 == i {print i; exit}' $F/layers 2> /dev/null; }
 case $1 in
 inspect)
@@ -1984,6 +1985,10 @@ docker() {
     esac
     ;;
   logs) cat /fake/os_log 2> /dev/null ;;
+  rm)
+    shift
+    for c; do running "$c" && return 1; echo "rm $c" >> /fake/calls; rm -rf "/fake/c/$c"; done
+    ;;
   update) [ -d "/fake/c/$3" ] && echo "${2#--restart=}" > "/fake/c/$3/policy" && echo "update $2 $3" >> /fake/calls ;;
   stop) echo "stop $2" >> /fake/calls; [ ! -e /fake/stop_fail ] && echo exited > "/fake/c/$2/status" ;;
   start) echo "start $2" >> /fake/calls; echo running > "/fake/c/$2/status" ;;
@@ -2044,7 +2049,7 @@ rm /fake/os_room
 check_room
 os_look
 [ "$(get os_switch)" = "no room 2174 1000" ] || bad "os: room with OpenMower's image counted that isn't: $(get os_switch)"
-echo 'sha256:om 5.8GB' > /fake/sizes
+printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
 os_look
 [ "$(get os_switch)" = "yes 230 drop import" ] || bad "os: not offered with OpenMower deleted first: $(get os_switch)"
 echo r/om@sha256:dom > /fake/reg_gone
@@ -2537,6 +2542,42 @@ alone os os_switch openmower
 rm /fake/om_nostart
 alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om && no_notes || bad "os: the tap after didn't go on: $(get os)"
+# back on OpenMower: the OS's image offered to make room only while nothing of the OS goes on, deleted with its
+# containers only with the mower still, its stack's files kept
+echo sha256:os > /fake/rows/r_os
+(
+  check_room() { { echo "cache 0"; for i in $(os_spare); do echo "img ${i#sha256:} 241172480 r/os:t1 os"; done; } > "$STATE/room"; }
+  [ "$(os_spare)" = sha256:os ] || bad "os: its image not offered back on OpenMower: $(os_spare)"
+  for w in busy nokeep running om; do
+    (
+      case $w in
+      busy) status switch_os openmower start ;;
+      nokeep) status nokeep_openmower x ;;
+      running) echo running > /fake/c/mowbite-os/status ;;
+      om) echo exited > /fake/c/om/status ;;
+      esac
+      [ -z "$(os_spare)" ] || bad "os: its image offered with $w"
+      exit "$fails"
+    ) || fails=$?
+    status switch_os
+    status nokeep_openmower
+    echo exited > /fake/c/mowbite-os/status
+    echo running > /fake/c/om/status
+  done
+  echo "0 MOWING" > /fake/mower
+  : > /fake/calls
+  room_free img os
+  [ "$(get freed | cut -d' ' -f1,2,4)" = "img:os refused not_docked" ] && [ -d /fake/c/mowbite-os ] && id_of r/os:t1 > /dev/null ||
+    bad "os: its image deleted while the mower isn't still: $(get freed)"
+  echo 1 > /fake/mower
+  room_free all
+  id_of r/os:t1 > /dev/null || bad "os: its image deleted with all of it"
+  room_free img os
+  [ "$(get freed | cut -d' ' -f1,2)" = "img:os done" ] && [ ! -d /fake/c/mowbite-os ] && [ ! -d /fake/c/mowbite-mosquitto ] &&
+    ! id_of r/os:t1 > /dev/null && [ -s /stacks/mowbite-os/compose.yaml ] && [ -s /stacks/mowbite-os/.env ] && on_om ||
+    bad "os: its image not deleted: $(get freed), $(echo /fake/c/*)"
+  exit "$fails"
+) || fails=$?
 
 # the way there given up: the OS not as it should, its pull, a broker that stays, the dock, the schedule
 for w in health halt info emergency calm pull up broker not_docked schedule stop; do
@@ -2635,7 +2676,7 @@ alone os os_resume
 os_fresh
 os_away
 echo 1000 > /fake/free
-echo 'sha256:om 5.8GB' > /fake/sizes
+printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
 alone os os_switch os
 [ "$(get os | cut -d' ' -f1)" = switched ] && [ ! -d /fake/c/om ] && [ ! -d /fake/c/pl ] && ! grep -q '^sha256:om \|^sha256:pl ' /fake/layers ||
   bad "os: not switched with OpenMower deleted: $(get os), $(policies)"
@@ -2666,7 +2707,7 @@ for w in quiet mute; do
   os_fresh
   os_away
   echo 1000 > /fake/free
-  echo 'sha256:om 5.8GB' > /fake/sizes
+  printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
   alone os os_switch os
   echo 0 > /fake/export
   echo '{"areas":["os"]}' > /fake/os_map
@@ -2697,7 +2738,7 @@ rm -f /fake/mute
 os_fresh
 os_away
 echo 1000 > /fake/free
-echo 'sha256:om 5.8GB' > /fake/sizes
+printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
 alone os os_switch os
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
@@ -2711,7 +2752,7 @@ rm -f /fake/nostart_planner
 os_fresh
 os_away
 echo 1000 > /fake/free
-echo 'sha256:om 5.8GB' > /fake/sizes
+printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
 : > /fake/stop_fail
 (
   build_done() { : > /fake/built; }
@@ -2723,13 +2764,75 @@ rm /fake/stop_fail
 os_fresh
 os_away
 echo 1000 > /fake/free
-echo 'sha256:om 5.8GB' > /fake/sizes
+printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
 (
   os_clear() { : > /fake/pull_fail; }
   alone os os_switch os
 )
 rm -f /fake/pull_fail
 [ "$(get os)" = "rolled_back pull" ] && running om && no_notes || bad "os: a pull that failed after the delete, but: $(get os), $(policies)"
+
+# on the OS with OpenMower's image kept: that offered to make room while nothing goes on, deleted only with the mower
+# still and its version in its registry, as with OpenMower deleted first then, the way back only with room for it
+om_room() {
+  os_fresh
+  printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes
+  alone os os_switch os
+  echo 0 > /fake/export
+  echo '{"areas":["os"]}' > /fake/os_map
+  echo '{"lost": []}' > /fake/os_report
+}
+om_room
+(
+  check_room() { { echo "cache 0"; om_spare | while read -r i b; do echo "img ${i#sha256:} $b r/om:edge openmower"; done; } > "$STATE/room"; }
+  [ "$(get os | cut -d' ' -f1)" = switched ] && [ "$(om_spare)" = "sha256:om 5800000000" ] || bad "os: OpenMower's image not offered on the OS: $(get os), $(om_spare)"
+  for w in busy drop nokeep os om; do
+    (
+      case $w in
+      busy) status switch_os openmower export ;;
+      drop) status os_drop x ;;
+      nokeep) status nokeep_openmower x ;;
+      os) echo exited > /fake/c/mowbite-os/status ;;
+      om) echo running > /fake/c/om/status ;;
+      esac
+      [ -z "$(om_spare)" ] || bad "os: OpenMower's image offered with $w"
+      exit "$fails"
+    ) || fails=$?
+    status switch_os
+    status os_drop
+    status nokeep_openmower
+    echo running > /fake/c/mowbite-os/status
+    echo exited > /fake/c/om/status
+  done
+  echo "0 MOWING" > /fake/mower
+  room_free img om
+  [ "$(get freed | cut -d' ' -f1,2,4)" = "img:om refused not_docked" ] && [ -d /fake/c/om ] && [ -z "$(get os_drop)" ] ||
+    bad "os: OpenMower's image deleted while the mower isn't still: $(get freed)"
+  echo 1 > /fake/mower
+  echo r/om@sha256:dom > /fake/reg_gone
+  room_free img om
+  rm /fake/reg_gone
+  [ "$(get freed | cut -d' ' -f1,2,4)" = "img:om refused registry" ] && [ -d /fake/c/om ] && [ -z "$(get os_drop)$(get gone_openmower)" ] ||
+    bad "os: OpenMower's image deleted without its version in its registry: $(get freed)"
+  room_free all
+  [ -d /fake/c/om ] && grep -q '^sha256:om ' /fake/layers || bad "os: OpenMower's image deleted with all of it"
+  : > /fake/calls
+  room_free img om
+  [ "$(get freed | cut -d' ' -f1,2)" = "img:om done" ] && [ ! -d /fake/c/om ] && [ ! -d /fake/c/pl ] && ! grep -q '^sha256:om \|^sha256:pl ' /fake/layers &&
+    [ "$(get os_drop | cut -d' ' -f1,2)" = "r/om@sha256:dom r/om:edge" ] && [ -n "$(get gone_openmower)" ] && [ -n "$(get gone_planner)" ] &&
+    running mowbite-os && [ -n "$(get os_ran)" ] || bad "os: OpenMower's image not deleted for its way back: $(get freed), $(get os_drop), $(echo /fake/c/*)"
+  exit "$fails"
+) || fails=$?
+# (its version needs 2174 MB: 900 free and the OS's image aren't enough, 1000 and it are)
+echo 900 > /fake/free
+alone os os_switch openmower
+[ "$(get os)" = "error room 2174 2139" ] && running mowbite-os && [ -z "$(get switch_os)" ] && [ -n "$(get os_drop)" ] ||
+  bad "os: back without room for OpenMower's version: $(get os), $(get switch_os)"
+echo 1000 > /fake/free
+: > /fake/calls
+alone os os_switch openmower
+[ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && running om && running pl && running omq && running mb && no_notes ||
+  bad "os: not back after OpenMower's image was deleted on the OS: $(get os), $(policies)"
 
 # stopped halfway: before anything stopped given up, from its step on else
 os_fresh

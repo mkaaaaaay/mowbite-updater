@@ -191,6 +191,11 @@ without a crash.
   that fit it). The release comes from MowBite's signed list of releases, its image by its digest. With the mower idle
   in its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else
   OpenMower comes back as it was. The way back goes the same way and takes the OS's map along.
+- **Room for the one that doesn't run:** "Make room" also offers the image of the one that doesn't run right now, only
+  while nothing of the switch goes on, and deletes it only with the mower idle in its dock. MowBite OS's image goes
+  with its containers (its stack's files and data stay), the next switch downloads it again. OpenMower's image goes
+  as when there's no room for both (and what's built on it, like the planner), only while its registry still has its
+  version: the way back downloads it again, only with room for it.
 - **Counted:** once a day, when it checks for updates, it tells `count.mowbite.com` that one more mower runs it: a
   random id made on the mower (not from its hardware), "openmower", the model, its own version and channel, and
   MowBite's version when it runs on the mower. Nothing else, no map, no place, no login. The counter keeps no IP
@@ -244,7 +249,8 @@ network.
   `days daily` (or `days 1,3,5`, Monday is 1), `picked app1,app2` (or `picked none`), `count 0` (not counted, its id
   deleted) or `count 1` (the default). Lines left out stay as they are
 - `POST ?now` (itself first, then all apps) or `?now=<app>`, `?self` (only itself), `?back=<app>`, `?data=<app>-<at>`
-  (a copy of its data back), `?check`, `?room`, `?free=img:<id>`, `?free=cache`, `?free=all`. Its own state is in `status` as `updater_running`, `updater_available`
+  (a copy of its data back), `?check`, `?room`, `?free=img:<id>`, `?free=cache`, `?free=all` (`status.freed` says how
+  it went, with the MB free before and after). Its own state is in `status` as `updater_running`, `updater_available`
   and `updater`. What came of an app last is `status.<app>`, from when `status.<app>_at` (unix time), the mower's time
   zone `status.clock` (`+0100`)
 - `POST ?nokeep=openmower`: OpenMower without a copy of the version that runs, only while `status.openmower_nokeep`

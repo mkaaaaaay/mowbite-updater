@@ -432,6 +432,15 @@ const DE = {
   'kept to go back to': 'zum Zurückgehen aufgehoben',
   'left over, nothing uses it': 'übrig geblieben, nichts benutzt es',
   'nothing uses it right now': 'wird gerade nicht benutzt',
+  "not running; the next switch to MowBite OS will download it again": 'läuft gerade nicht; beim nächsten Umstieg auf MowBite OS wird es neu geladen',
+  "not running; switching back will download it again and rebuild what depends on it, like the planner (needs internet)":
+    'läuft gerade nicht; beim Rückweg wird es neu geladen und alles darauf Aufbauende, wie der Planer, neu gebaut (braucht Internet)',
+  'Really delete? About {gb} GB free afterward.': 'Wirklich löschen? Danach etwa {gb} GB frei.',
+  'Deleted {t}: {before} GB free before, {after} GB now.': '{t} gelöscht: vorher {before} GB frei, jetzt {after} GB.',
+  "Not deleted: the mower isn't idle in the dock.": 'Nicht gelöscht: Der Mäher ist nicht im Ruhezustand im Dock.',
+  "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.":
+    'Nicht gelöscht: Die OpenMower-Version lässt sich gerade nicht herunterladen, wird aber für den Rückweg gebraucht.',
+  "Not deleted: couldn't save the details needed for switching back.": 'Nicht gelöscht: Die Angaben für den Rückweg ließen sich nicht speichern.',
   'Leftovers from building': 'Reste vom Bauen',
   'Leftovers from building (the planner)': 'Reste vom Bauen (Planer)',
   'The next build then takes longer and needs the internet.': 'Der nächste Bau dauert dann länger und braucht Internet.',
@@ -441,6 +450,8 @@ const DE = {
   'Delete': 'Löschen',
   'Clear': 'Leeren',
   'Really delete?': 'Wirklich löschen?',
+  "nothing done: not enough space to download the OpenMower version again (needs about {need}, {has} available)":
+    'nichts gemacht: nicht genug Platz, um die OpenMower-Version neu zu laden (braucht etwa {need}, {has} frei)',
   'Delete all but the ways back ({size})': 'Alles außer Rückwegen löschen ({size})',
   'Containers': 'Container',
   '{n} running': '{n} laufen',
@@ -1495,6 +1506,7 @@ function osResult() {
       if (a === 'held') return warn(tr("not done: MowBite OS is held for an update until {when}. Tap again after that.", {when: when(b)}));
       if (a === 'emergency') return warn(tr("not done: emergency stop on MowBite OS. Reset it there first."));
       if (a === 'battery') return warn(tr("not done: the battery is under {min} %. Tap again once it's charged.", {min: b}));
+      if (a === 'room') return warn(tr("nothing done: not enough space to download the OpenMower version again (needs about {need}, {has} available)", {need: mib(b), has: mib(c)}));
       return {text: OS_ERRORS[a] ? tr(OS_ERRORS[a]) : tr('failed ({why})', {why: a || '?'}), level: a === 'back' || a === 'stop' ? 'error' : 'warn'};
     default:
       return null;
@@ -1873,11 +1885,15 @@ const ROOM_NOTE = {
   planner: 'kept to go back to',
   dangling: 'left over, nothing uses it',
   unused: 'nothing uses it right now',
+  os: 'not running; the next switch to MowBite OS will download it again',
+  openmower: "not running; switching back will download it again and rebuild what depends on it, like the planner (needs internet)",
 };
 // an image to make room with, by the part it's of and what it was: "MowBite, the version before the update on 27.10.2026"
-// kept to go back to: deleted one at a time, never with the rest
-const WAY_BACK = ['rollback', 'planner'];
-function roomName(refs) {
+// kept to go back to or the part that doesn't run: deleted one at a time, never with the rest
+const SPARE = ['os', 'openmower'];
+const WAY_BACK = ['rollback', 'planner', ...SPARE];
+function roomName(refs, kind) {
+  if (kind === 'os') return 'MowBite OS';
   if (refs === '-') return tr('an old version without a name');
   const ref = refs.split(',')[0];
   const at = ref.lastIndexOf(':');
@@ -1908,8 +1924,20 @@ function roomFold() {
   // what's being deleted, where it was tapped: the image, the leftovers or all of them (asked elsewhere: not said which)
   const what = del !== null && askedFor.startsWith('free=') ? askedFor.slice('free='.length) : del !== null ? '' : null;
   const deleting = (w) => what === w && busyLine({part: '', step: 'free', pct: null, since: del});
-  const delButton = (w, key, label) => (what === w ? waitButton(key, label)
-    : twoTaps(key, label, tr('Really delete?'), () => ask('free=' + w)));
+  const delButton = (w, key, label, question = tr('Really delete?')) => (what === w ? waitButton(key, label)
+    : twoTaps(key, label, question, () => ask('free=' + w)));
+  const gb = (mb) => fmt(Number(mb) / 1024, 1);
+  // (the part that doesn't run: the room after it in its question)
+  const question = (i) => (SPARE.includes(i.kind) && free !== null
+    ? tr('Really delete? About {gb} GB free afterward.', {gb: gb(free + i.bytes / 1048576)}) : undefined);
+  // (the last one: "done <unix> <MB before> <after>" or "refused <unix> <why>")
+  const [, how, at, x, y] = S('freed').split(' ');
+  const freed = del === null && how === 'done' ? dim(tr('Deleted {t}: {before} GB free before, {after} GB now.', {t: when(at), before: gb(x), after: gb(y)}))
+    : del === null && how === 'refused' ? h('p', {class: 'warn'}, tr({
+      registry: "Not deleted: this OpenMower version can't be downloaded right now, and switching back needs it.",
+      keep: "Not deleted: couldn't save the details needed for switching back.",
+    }[x] || "Not deleted: the mower isn't idle in the dock."))
+    : null;
   const sub = [free !== null && tr('{gb} GB free', {gb: fmt(free / 1024, 1)}), total + cache > 0 && tr('{size} can be freed', {size: size(total + cache)})]
     .filter(Boolean)
     .join(', ');
@@ -1918,9 +1946,9 @@ function roomFold() {
   return fold('room', look !== null || del !== null, short, tr('Make room'), sub,
     dim(tr('Old versions and leftovers from building that nothing needs right now. After each update it clears away leftovers without a name, the unused leftovers from building and older versions beyond the ones kept by itself, the rest only when you tap it here. Versions kept to go back to only one at a time.')),
     items.map((i) => h('div', {class: 'item'},
-      h('span', {class: 'itemName', title: i.refs === '-' ? null : i.refs.split(',').join(', ')}, roomName(i.refs)),
+      h('span', {class: 'itemName', title: i.refs === '-' ? null : i.refs.split(',').join(', ')}, roomName(i.refs, i.kind)),
       dim(tr(ROOM_NOTE[i.kind] || ROOM_NOTE.unused)),
-      h('div', {class: 'row'}, dim(size(i.bytes)), delButton('img:' + i.id, 'img:' + i.id, tr('Delete'))),
+      h('div', {class: 'row'}, dim(size(i.bytes)), delButton('img:' + i.id, 'img:' + i.id, tr('Delete'), question(i))),
       deleting('img:' + i.id))),
     cache > 0 && h('div', {class: 'item'},
       h('span', {class: 'itemName'}, tr(planner ? 'Leftovers from building (the planner)' : 'Leftovers from building')),
@@ -1931,6 +1959,7 @@ function roomFold() {
     look !== null && busyLine({part: '', step: 'room', pct: null, since: look}),
     deleting('all'),
     deleting(''),
+    freed,
     failedHere('room'),
     h('div', {class: 'row'},
       h('button', {class: 'control', 'data-key': 'room', disabled: busy(), onclick: () => ask('room')}, tr('Look again')),
