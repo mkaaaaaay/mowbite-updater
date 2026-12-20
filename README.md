@@ -38,7 +38,7 @@ Updates. It comes with MowBite, and it also runs on its own in [Dockge](https://
 > [!NOTE]
 > **Beta.** MowBite Updater is at an early stage and things still change.
 
-MowBite Updater is a community project and not affiliated with OpenMower or YardForce. Questions, test reports and news:
+MowBite Updater is a community project and not affiliated with YardForce. Questions, test reports and news:
 the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 
 ## Contents
