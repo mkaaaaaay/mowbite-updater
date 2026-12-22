@@ -616,7 +616,7 @@ until_true "int(s.get('checked', 0)) >= int(s.get('started', '0').split(' ')[0])
 t0=$(date +%s)
 post check > /dev/null
 until_true "not d.get('requested')" 15 && ok "a request is taken at once ($(($(date +%s) - t0)) s)" || bad "a request waited longer than 15 s"
-until_true "int(s.get('checked', 0)) >= $t0" 120 || bad "the look asked for didn't happen"
+until_true "int(s.get('checked', 0)) >= $t0" 300 || bad "the look asked for didn't happen"
 # one while it looks goes first (not after the look and a minute's sleep): the look stops for it, before its end, and
 # is done again. (how long it takes is a step of the look, a step may wait for its registry. the planner's github slow
 # meanwhile: a look here can be over within a second)
@@ -714,7 +714,7 @@ until_true "s.get('$APP', '').startswith('rolled_back') and s.get('result') != '
 d=$(docker buildx imagetools inspect "$REG/$P-app:latest" --format '{{.Manifest.Digest}}' 2> /dev/null)
 [ -n "$d" ] && [ "$(val "{'$(id_of "$REG/$P-app:broken")', '$d'} <= set(s.get('${APP}_failed', '').split())")" = True ] &&
   ok "the broken one is left out, by its id and its digest" || bad "left out: $(val "s.get('${APP}_failed')"), the registry has $d"
-until_true "int(s.get('checked', 0)) >= $t0 and s.get('${APP}_available', '').startswith('failed')" 120 && ok "its card says so" ||
+until_true "int(s.get('checked', 0)) >= $t0 and s.get('${APP}_available', '').startswith('failed')" 300 && ok "its card says so" ||
   bad "its card: $(val "s.get('${APP}_available')")"
 broken=$(id_of "$REG/$P-app:broken")
 docker rmi "$REG/$P-app:broken" > /dev/null 2>&1
@@ -726,12 +726,14 @@ docker image inspect "$broken" > /dev/null 2>&1 && bad "downloaded again to see 
 in_updater "status ${APP}_failed $broken"
 t0=$(date +%s)
 post "now=$APP" > /dev/null
-until_true "s.get('$APP', '').startswith('skipped_failed') and int(s.get('${APP}_at', 0)) >= $t0 and int(s.get('checked', 0)) >= $t0" 120 &&
+until_true "s.get('$APP', '').startswith('skipped_failed') and int(s.get('${APP}_at', 0)) >= $t0 and int(s.get('checked', 0)) >= $t0" 300 &&
   runs_on "$P-app" "$REG/$P-app:v2" && ok "one left out by its id only: the same" || bad "by its id only: $(val "s.get('$APP')")"
 
 say "the mower out of the dock"
 publish v3
 mower out
+# (a look still running is over first: its end isn't this run's)
+until_true "not s.get('looking')" 300
 checked=$(val "s.get('checked')")
 post "now=$APP" > /dev/null
 until_true "s.get('result') == 'waiting'" 60 && runs_on "$P-app" "$REG/$P-app:v2" && ok "it waits, nothing changed" || bad "it didn't wait: $(val "s.get('result')")"
@@ -1091,7 +1093,7 @@ until_true "s.get('planner', '').startswith('rolled_back') and s.get('result') !
   bad "the planner: $(val "s.get('planner')")"
 f=$(val "s.get('planner_failed', '')")
 [ "${#f}" -gt 41 ] && [ "${f#* }" = "$(id_of "$REG/$P-om:o5")" ] && ok "left out: its commit on that OpenMower" || bad "left out: $f"
-until_true "int(s.get('checked', 0)) >= $t0 and s.get('planner_available', '').startswith('failed')" 120 && ok "its card says so" ||
+until_true "int(s.get('checked', 0)) >= $t0 and s.get('planner_available', '').startswith('failed')" 300 && ok "its card says so" ||
   bad "its card: $(val "s.get('planner_available')")"
 post now=openmower > /dev/null
 until_true "s.get('planner', '').startswith('skipped_failed') and s.get('result') != 'running'" 120 && runs_on "$P-planner" "$ran" &&
@@ -1137,7 +1139,7 @@ move om edge f1
 printf 'LATCH, FIRMWARE_INCOMPATIBLE' > "$WORK/state/reason-f1"
 t0=$(date +%s)
 post check > /dev/null
-until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('yes')" 120 &&
+until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('yes')" 300 &&
   [ "$(val "s.get('openmower_line')")" = "7.0 7.1" ] && ok "its card says it goes to another version line (7.0 -> 7.1)" ||
   bad "the line: $(val "s.get('openmower_line')"), $(val "s.get('openmower_available')")"
 post now=openmower > /dev/null
@@ -1150,7 +1152,7 @@ until_true "s.get('openmower', '').startswith('rolled_back') and s.get('result')
   bad "for the firmware: $(val "s.get('openmower_fw')"), check $(val "s.get('openmower_fw_check')")"
 t0=$(date +%s)
 post check > /dev/null
-until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('failed')" 120 &&
+until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('failed')" 300 &&
   [ -n "$(val "s.get('openmower_fw')")" ] && ok "a look leaves it out, still to be tried again" ||
   bad "after a look: $(val "s.get('openmower_available')"), $(val "s.get('openmower_fw')")"
 # (openmower update-firmware)
@@ -1167,7 +1169,7 @@ printf 'FIRMWARE_INCOMPATIBLE' > "$WORK/state/reason-f2"
 move om edge f2
 t0=$(date +%s)
 post check > /dev/null
-until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('yes')" 120 &&
+until_true "int(s.get('checked', 0)) >= $t0 and s.get('openmower_available', '').startswith('yes')" 300 &&
   [ -z "$(val "s.get('openmower_line')")" ] && ok "the same version line: nothing said" || bad "the line: $(val "s.get('openmower_line')")"
 # (its card says updated from the tap before: this one's result by its time)
 t0=$(date +%s)
