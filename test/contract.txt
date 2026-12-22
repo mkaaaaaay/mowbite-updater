@@ -92,7 +92,7 @@ form status os_sounds quiet
 form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
-form status sound error <unix s> hold|not_docked|not_running
+form status sound error <unix s> hold|not_docked|not_running|paused|automatic|params
 form status sound refused <unix s> stopped|os_host|no_sound|language|no_params|missing_ll/services|not_a_block_<path> (else another why of calib.sh, _ for its spaces)
 form status sound waiting|written <unix s>
 form status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...

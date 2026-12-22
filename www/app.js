@@ -213,6 +213,12 @@ const DE = {
   "not done: the mower wasn't ready in the dock": 'nicht gemacht: Der Mäher stand nicht bereit im Dock',
   'not done: the schedule starts the mower {when}, OpenMower is left alone until then':
     'nicht gemacht: Der Zeitplan startet den Mäher {when}, bis dahin bleibt OpenMower, wie es ist',
+  'not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.':
+    'nicht automatisch gestartet: OpenMower ist im Automatikmodus und pausiert oder wartet möglicherweise wegen Regen. Ein Neustart beendet das, und der Mäher würde von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
+  'not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.':
+    'nicht automatisch gestartet: In mower_params.yaml ist der Automatikmodus eingestellt, gerade läuft OpenMower aber in einem anderen Modus. Nach einem Neustart könnte der Mäher von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
+  'not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.':
+    'nicht automatisch gestartet: Ob OpenMower pausiert ist, ließ sich nicht prüfen. Ein Neustart würde eine Pause beenden, und der Mäher könnte von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
   "nothing restarted: MowBite's schedule couldn't be held (mqtt)": 'nichts neu gestartet: Der Zeitplan von MowBite ließ sich nicht anhalten (MQTT)',
   "nothing changed: its data couldn't be kept first": 'nichts geändert: Seine Daten ließen sich vorher nicht sichern',
   'there is no version before to go back to': 'es gibt keine vorige Version zum Zurückgehen',
@@ -920,6 +926,10 @@ function result(p) {
       if (rest[0] === 'not_docked') return warn(tr("not done: the mower wasn't ready in the dock. Tap again when it's there."));
       // (OpenMower, in the 30 minutes before MowBite's schedule may start the mower)
       if (rest[0] === 'schedule') return ok(tr('not done: the schedule starts the mower {when}, OpenMower is left alone until then', {when: when(rest[1])}));
+      // (OpenMower not by itself while a restart would end its pause, or might)
+      if (rest[0] === 'paused') return warn(tr('not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.'));
+      if (rest[0] === 'automatic') return warn(tr('not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.'));
+      if (rest[0] === 'params') return warn(tr('not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'no_back') return warn(tr('there is no version before to go back to'));
       if (rest[0] === 'os') return ok(tr("not done: stopped while MowBite OS runs in OpenMower's place"));
       if (rest[0] === 'back') return warn(tr("The version before didn't start, the one from before runs again."));

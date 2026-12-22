@@ -93,6 +93,22 @@ mower() {
   echo "0 ${state:-UNREADABLE}"
 }
 docked() { [ "$(mower)" = 1 ]; }
+# mower_logic's params as OpenMower has them right now (rosparam's yaml), nothing when they can't be had
+om_params() { timeout 20 docker exec "$OM" bash -lc '. /opt/open_mower_ros/devel/setup.bash && rosparam get /mower_logic' 2> /dev/null; }
+# what of OpenMower's its restart would end, so it would set off by itself: paused on automatic (its pause, or with
+# rain_mode 2 its wait after rain, which it doesn't say), automatic only in its mower_params.yaml (a mode set while it
+# runs is gone then), or params that can't be read. nothing for none of them
+om_held() {
+  local p a m r
+  p=$(om_params)
+  a=$(pval "$p" automatic_mode) m=$(pval "$p" manual_pause_mowing) r=$(pval "$p" rain_mode)
+  case $a:$m:$r in [0-9]:true:[0-9] | [0-9]:false:[0-9]) ;; *) echo params && return ;; esac
+  if [ "$a" = 2 ]; then
+    if [ "$m" = true ] || [ "$r" = 2 ]; then echo paused; fi
+  elif calib_run read mower_logic/automatic_mode | grep -qx 'mower_logic/automatic_mode 2'; then
+    echo automatic
+  fi
+}
 # OpenMower's container is there and doesn't run
 om_stopped() {
   case $(docker inspect -f '{{.State.Status}}' "$OM" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
@@ -1637,7 +1653,7 @@ pf_backed() {
 }
 
 update_openmower() {
-  local ref repo before old_version want target remote need free back rc prev d pd at p
+  local ref repo before old_version want target remote need free back rc prev d pd at p ph=
   [ "$(kind openmower)" = openmower ] || return 0
   # (its update without a copy: on from where it is)
   ! nokeep_busy || { nokeep_on; return; }
@@ -1682,6 +1698,14 @@ update_openmower() {
     log "openmower: MowBite's schedule may start the mower at $(date -d "@$at" '+%F %T'), it stays as it is until then"
     outcome openmower error schedule "$at"
     return 2
+  fi
+  # not by itself while OpenMower on automatic is paused: the restart would end that, it would set off. asked again last
+  # before the restart. nothing to wait for in the dock: once the pause ends it leaves it
+  [ -n "$MANUAL" ] || ph=$(om_held)
+  if [ -n "$ph" ]; then
+    log "openmower: not by itself, it could set off after its restart ($ph), it stays as it is"
+    outcome openmower error "$ph"
+    return 1
   fi
   # (asked before GBs are downloaded for nothing, again before the restart)
   if ! can_hold; then
@@ -1734,8 +1758,8 @@ update_openmower() {
     planner_first "$target"
     case $? in 0) ;; 2) rc=2 ;; *) rc=7 ;; esac
   fi
-  # the last word before it restarts: no start of the schedule soon, the schedule held, still in the dock, and its .env
-  # still says that version (dockge meanwhile)
+  # the last word before it restarts: no start of the schedule soon, the schedule held, still in the dock, its .env still
+  # says that version (dockge meanwhile), its data kept, and not paused on automatic
   if [ $rc -eq 0 ] && at=$(soon); then
     log "openmower: MowBite's schedule may start the mower at $(date -d "@$at" '+%F %T'), it stays as it is until then"
     rc=5
@@ -1749,10 +1773,13 @@ update_openmower() {
     rc=3
   elif [ $rc -eq 0 ] && ! keep_data openmower update; then
     rc=6
+  elif [ $rc -eq 0 ] && [ -z "$MANUAL" ] && ph=$(om_held) && [ -n "$ph" ]; then
+    log "openmower: not by itself, it could set off after its restart ($ph), it stays as it is"
+    rc=8
   fi
   if [ $rc -ne 0 ]; then
     unhold
-    case $rc in 2 | 3 | 4 | 5 | 6 | 7) ;; *) log "openmower: pull failed, it stays as it is" ;; esac
+    case $rc in 2 | 3 | 4 | 5 | 6 | 7 | 8) ;; *) log "openmower: pull failed, it stays as it is" ;; esac
     pf_undo
     undo_change openmower
     om_saved_back
@@ -1766,6 +1793,7 @@ update_openmower() {
     5) outcome openmower error schedule "$at" && return 2 ;;
     6) outcome openmower error data ;;
     7) outcome openmower error planner ;;
+    8) outcome openmower error "$ph" ;;
     *) outcome openmower error pull ;;
     esac
     return 1
@@ -2065,9 +2093,10 @@ nokeep_on() {
 # the containers noted removed, the builds' first, OpenMower's last while it doesn't drive the mower. one that can't be:
 # the ones removed back as they were, nothing deleted
 nokeep_rm() {
-  local p c at why=
+  local p c at ph why=
   if exists "$OM"; then
-    if [ -z "$held" ] && ! hold openmower; then why=hold; elif ! docked; then why=not_docked; elif at=$(soon); then why="schedule $at"; fi
+    if [ -z "$held" ] && ! hold openmower; then why=hold; elif ! docked; then why=not_docked; elif at=$(soon); then why="schedule $at"
+    elif [ -z "$MANUAL" ] && ph=$(om_held) && [ -n "$ph" ]; then why=$ph; fi
   fi
   [ -n "$why" ] || for p in $(noted) openmower; do
     c=$(get "gone_$p" | cut -d' ' -f1)
@@ -3533,7 +3562,7 @@ sound_write() {
 # form: status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
 # form: status sound waiting|written <unix s>
 # form: status sound refused <unix s> stopped|os_host|no_sound|language|no_params|missing_ll/services|not_a_block_<path> (else another why of calib.sh, _ for its spaces)
-# form: status sound error <unix s> hold|not_docked|not_running
+# form: status sound error <unix s> hold|not_docked|not_running|paused|automatic|params
 # what a change (calib or sound) says: how it went, and its request while it waits for the dock
 said() { if [ "$1" = sound ]; then shift && status sound "$@"; else shift && status calib "$@"; fi; }
 waits() { if [ "$1" = sound ]; then shift && status sound_pending "$@"; else shift && status calib_pending "$@"; fi; }
@@ -3541,9 +3570,10 @@ change_name() { if [ "$1" = sound ]; then echo "sound settings"; else echo calib
 # a change of the file: a calibration's pairs "<path> <value>" (checked against CALIB before) or back to the copy before
 # its last one, or sound's pairs "<name> <value>" (checked against SOUND). only idle in the dock with MowBite's
 # schedule held, OpenMower started again on it and seen answering, else the file as it was and OpenMower started on
-# that. not in the dock it waits for it (<kind>_pending, the newest request, tried each round for CALIB_WAIT)
+# that. not in the dock it waits for it (<kind>_pending, the newest request, tried each round for CALIB_WAIT, $3 later
+# then: not while its restart would end OpenMower's pause, see om_held)
 change() {
-  local out img since what
+  local out img since what ph
   what=$(change_name "$1")
   # (OpenMower stopped isn't started from here, nor next to MowBite OS)
   if ! running "$OM" || os_host; then
@@ -3569,6 +3599,13 @@ change() {
     waits "$1" "$since" "$2"
     said "$1" waiting "$(now)"
     return 2
+  fi
+  if [ -n "${3:-}" ] && ph=$(om_held) && [ -n "$ph" ]; then
+    unhold
+    waits "$1"
+    said "$1" error "$(now)" "$ph"
+    log "$what: nothing written, the mower could set off after OpenMower's restart ($ph)"
+    return 1
   fi
   waits "$1"
   if [ "$2" = back ]; then out=$(calib_run "$1" back); else out=$("$1"_write "$2"); fi
@@ -4819,7 +4856,7 @@ while :; do
     if [ -z "$pending" ]; then
       continue
     elif docked; then
-      change "$ch" "${pending#* }"
+      change "$ch" "${pending#* }" later
     elif [ $(($(now) - ${pending%% *})) -gt "$CALIB_WAIT" ]; then
       waits "$ch"
       said "$ch" error "$(now)" not_docked

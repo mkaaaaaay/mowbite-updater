@@ -116,6 +116,11 @@ line that gives it the folder.
   minutes. It stops if the mower drives off.
 - **MowBite's schedule.** It holds the schedule's starts while it restarts OpenMower or the planner, and leaves
   OpenMower as it is in the 30 minutes before the schedule starts the mower.
+- **OpenMower's own pause.** By itself it doesn't restart OpenMower for an update while that is in automatic mode and
+  paused, or set to wait after rain (rain_mode 2, the wait isn't known), nor while only its mower_params.yaml says
+  automatic, nor when its settings can't be read: the mower could set off after the restart. It tries again the next
+  night, tapping "Update" does it anyway. A calibration or sound settings still waiting for the dock are dropped then,
+  sent again they're written.
 - **Itself first.** It updates itself before the apps: with "Update" on its own card or "Update all", and at night
   before the automatic updates, also when the mower isn't in the dock (its own update doesn't touch the mower). Its
   newest version then updates the apps. If its new version doesn't come up and answer for 45 seconds, the one before

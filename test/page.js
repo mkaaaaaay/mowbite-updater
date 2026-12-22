@@ -179,6 +179,14 @@ const STATUS = JSON.stringify({
   b.click();
   if (b.textContent !== 'Really delete? About 2.0 GB free afterward.') bad('make room: the room after it not asked: ' + b.textContent);
   run('sure = null');
+  // OpenMower not restarted by itself: paused on automatic, or not saying
+  for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'mower_params.yaml is set to automatic'], ['params', "couldn't read whether"]]) {
+    room.status.openmower = 'error ' + why;
+    answer = {status: 200, text: JSON.stringify(room)};
+    await run('load()');
+    const r = run("result({id: 'openmower', kind: 'openmower'})");
+    if (!r || r.level !== 'warn' || !r.text.includes(want)) bad('openmower ' + why + ': ' + JSON.stringify(r));
+  }
   process.exit(fails ? 1 : 0);
 })().catch((e) => {
   console.log('page.js: ' + (e && e.stack ? e.stack : e));

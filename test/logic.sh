@@ -218,6 +218,11 @@ echo 1000 > /fake/now
 now() { n=$(($(cat /fake/now) + 1)) && echo "$n" > /fake/now && echo "$n"; }
 mower() { cat /fake/mower; }
 soon() { [ -s /fake/soon ] && cat /fake/soon; }
+om_params() { cat /fake/om_logic 2> /dev/null; }
+# mower_logic's params as rosparam gives them: automatic_mode $1, its pause $2, rain_mode $3 (and one of a node below it)
+om_set() {
+  printf 'automatic_mode: %s\ncu_rain_threshold: -1\nmanual_pause_mowing: %s\nrain_check_seconds: 20\nrain_mode: %s\nsub:\n  automatic_mode: 2\n' "$1" "$2" "$3" > /fake/om_logic
+}
 hold() { echo "hold $1" >> /fake/calls; [ ! -e /fake/hold_fail ] && held=" own"; }
 can_hold() { [ ! -e /fake/hold_fail ]; }
 unhold() { echo unhold >> /fake/calls; held=; }
@@ -232,6 +237,7 @@ called() { grep -q -- "$1" /fake/calls; }
 fresh() {
   rm -rf /st/* /st/.[!.]* /vol/* /fake/calls /fake/fail_* /fake/hold_fail /fake/restart_fail /fake/soon /fake/rows/*
   echo 1000 > /fake/now
+  om_set 0 false 0
   echo 1 > /fake/mower
   box_at mb sha256:mb r/mowbite:latest
   echo "volume|/vol/mb|/data|true" > /fake/c/mb/mounts
@@ -467,7 +473,28 @@ echo "0 MOWING" > /fake/mower
 (change sound "volume 30")
 [ "$(get sound | cut -d' ' -f1)" = waiting ] && [ "$(get sound_pending | cut -d' ' -f2-)" = "volume 30" ] && cmp -s $PF /fake/params &&
   ! called restart || bad "sound: out of the dock: $(get sound), $(get sound_pending)"
+# (gone on with by itself once docked: not while its restart would end OpenMower's pause on automatic,
+# or that can't be read. asked for right then it's written)
 echo 1 > /fake/mower
+for w in paused automatic params; do
+  case $w in paused) om_set 2 true 0 ;; automatic) om_set 0 false 0 ;; *) rm /fake/om_logic ;; esac
+  cp /fake/params $PF
+  [ $w != automatic ] || printf 'mower_logic:\n  automatic_mode: 2 # by itself\n' >> $PF
+  cp $PF /fake/params_now
+  : > /fake/calls
+  (change sound "volume 30" later)
+  [ "$(get sound | cut -d' ' -f1,3)" = "error $w" ] && [ -z "$(get sound_pending)" ] && cmp -s $PF /fake/params_now && ! called restart &&
+    called unhold || bad "sound: gone on with ($w): $(get sound), $(get sound_pending)"
+done
+om_set 2 true 0
+(
+  seen() { :; }
+  change sound "volume 30"
+)
+[ "$(get sound | cut -d' ' -f1)" = written ] && ! cmp -s $PF /fake/params && called '^restart om' || bad "sound: not written while paused, asked for: $(get sound)"
+cp /fake/params $PF
+rm -f /fake/params_now
+om_set 0 false 0
 for w in "language fr|language" "volume 30|no_sound" "volume 30|stopped"; do
   case ${w#*|} in no_sound) : > /fake/legacy ;; stopped) echo exited > /fake/c/om/status ;; esac
   : > /fake/calls
@@ -1045,6 +1072,65 @@ nk_fresh
 update_openmower
 [ "$(get openmower)" = "error hold" ] && [ -z "$(get openmower_nokeep)" ] && ! called "^compose" || bad "nokeep: the schedule not held, but: $(get openmower)"
 rm /fake/hold_fail
+# (on automatic and paused or waiting after rain: not by itself, its restart would end that and it would set off. nor
+# with its params not there, but when asked)
+for w in "2 true 0:paused" "2 false 2:paused" "-:params" "2 - 0:params" "2 True 0:params"; do
+  nk_fresh
+  # shellcheck disable=SC2086
+  if [ "${w%:*}" = - ]; then rm /fake/om_logic; else om_set ${w%:*}; fi
+  WHY=night MANUAL='' update_openmower
+  rc=$?
+  # (not again that night: done with it)
+  [ "$(get openmower)" = "error ${w#*:}" ] && [ $rc -eq 1 ] && ! called "^compose" && [ "$(id om)" = sha256:om ] ||
+    bad "on automatic (${w%:*}): $(get openmower), $rc"
+done
+for w in "2 false 1" "1 true 2" "0 true 2"; do
+  nk_fresh
+  # shellcheck disable=SC2086
+  om_set $w
+  WHY=night MANUAL='' update_openmower
+  [ "$(get openmower | cut -d' ' -f1)" = nospace ] || bad "not paused on automatic ($w), but: $(get openmower)"
+done
+nk_fresh
+om_set 2 true 0
+WHY=request MANUAL=1 update_openmower
+[ "$(get openmower | cut -d' ' -f1)" = nospace ] || bad "on automatic and paused, asked for: $(get openmower)"
+# (paused during the download: asked again last before the restart, not when asked for. on automatic without a pause on)
+nk_fresh
+echo 99999 > /fake/free
+(
+  keep_data() { om_set 2 true 0; }
+  WHY=night MANUAL='' update_openmower
+  rc=$?
+  [ "$(get openmower)" = "error paused" ] && [ $rc -eq 1 ] && called "^compose" && [ "$(id om)" = sha256:om ] && running om &&
+    called "^unhold" || bad "paused during the download: $(get openmower), $(id om), $rc"
+  nk_fresh
+  echo 99999 > /fake/free
+  WHY=request MANUAL=1 update_openmower
+  [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] || bad "paused during the download, asked for: $(get openmower)"
+  exit "$fails"
+) || fails=$?
+nk_fresh
+echo 99999 > /fake/free
+# (another mode while it runs, automatic in its file: it would be on that after the restart. not when the file says
+# another one too, or on automatic already)
+(
+  calib_run() { [ "$*" = "read mower_logic/automatic_mode" ] && printf 'mower_logic/automatic_mode %s\nbackup x\n' "$file"; }
+  for w in "0 2:automatic" "1 2:automatic" "0 1:" "0 12:" "2 2:"; do
+    nk_fresh
+    file=${w%:*} file=${file#* }
+    om_set "${w%% *}" false 0
+    WHY=night MANUAL='' update_openmower
+    if [ -n "${w#*:}" ]; then [ "$(get openmower)" = "error automatic" ] && ! called "^compose"; else [ "$(get openmower | cut -d' ' -f1)" = nospace ]; fi ||
+      bad "it runs on ${w%:*} in its file: $(get openmower)"
+  done
+  exit "$fails"
+) || fails=$?
+nk_fresh
+echo 99999 > /fake/free
+om_set 2 false 1
+WHY=night MANUAL='' update_openmower
+[ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] || bad "on automatic without a pause: $(get openmower)"
 # and not: each reason
 nk_fresh
 echo r/om@sha256:dom > /fake/reg_gone
@@ -1258,6 +1344,18 @@ echo "0 MOWING" > /fake/mower
 WHY=start MANUAL='' update_openmower
 [ "$(get openmower)" = "error not_docked" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called '^rmi' &&
   ! grep -q '^gone_\|^nokeep_' /st/status || bad "nokeep: not put back with the mower out: $(get openmower), planner $(id pl)"
+# (gone on with by itself on automatic and paused: as when it's out)
+nk_stopped
+om_set 2 true 0
+WHY=start MANUAL='' update_openmower
+[ "$(get openmower)" = "error paused" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called '^rmi' &&
+  ! grep -q '^gone_\|^nokeep_' /st/status || bad "nokeep: gone on with while paused on automatic: $(get openmower), planner $(id pl)"
+# (asked for: on with it)
+nk_stopped
+om_set 2 true 0
+WHY=request MANUAL=1 update_openmower
+[ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] || bad "nokeep: asked for while paused, not on: $(get openmower)"
+om_set 0 false 0
 # or its way back gone from the registry meanwhile
 nk_stopped
 echo r/om@sha256:dom > /fake/reg_gone

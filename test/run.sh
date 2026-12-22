@@ -119,6 +119,8 @@ keep() {
   shift
   docker exec "$P-broker" mosquitto_pub -h 127.0.0.1 -t "$t" -r "$@"
 }
+# mower_logic's params as OpenMower's rosparam gives them: automatic_mode $1, its pause $2
+om_params() { printf 'automatic_mode: %s\nmanual_pause_mowing: %s\nrain_mode: 0\n' "$1" "$2" > "$WORK/state/mower_logic.yaml"; }
 
 # the registry's front (test/gate.py): the daemon's download from a repository held, or no answer at all
 hold() { echo "$P-$1" > "$WORK/gate/hold"; }
@@ -163,7 +165,8 @@ cleanup() {
 # (ends at once), nostart (can't be started), bare (stays, nothing for a planner), mowbite (says its version $4), raise
 # and touch (MowBite that changes a file in /data and doesn't answer, raise its schema too).
 # OpenMower's with a rostopic that gives its emergency's reason from the file state/reason-<tag> and a rosparam that gives
-# xbot_monitoring's parameters from state/xbot.yaml (none with state/xbot-fail), and its sounds de and en
+# mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
+# state/xbot-fail), and its sounds de and en
 SOUNDS=/opt/open_mower_ros/src/open_mower/params
 img() {
   dir=$WORK/img/$1-$2
@@ -172,7 +175,7 @@ img() {
     printf '#!/bin/sh\nexec sh "$@"\n' > "$dir/bash"
     : > "$dir/setup.bash"
     printf '#!/bin/sh\nprintf '"'"'"%%s"\\n---\\n'"'"' "$(cat /state/reason-%s 2> /dev/null)"\n' "$2" > "$dir/rostopic"
-    printf '#!/bin/sh\n[ -e /state/xbot-fail ] && exit 1\ncat /state/xbot.yaml 2> /dev/null\nexit 0\n' > "$dir/rosparam"
+    printf '#!/bin/sh\n[ "$2" = /mower_logic ] && exec cat /state/mower_logic.yaml\n[ -e /state/xbot-fail ] && exit 1\ncat /state/xbot.yaml 2> /dev/null\nexit 0\n' > "$dir/rosparam"
   fi
   {
     # (OpenMower on a base of its own, as on a mower: only what's built on it shares its layers)
@@ -280,6 +283,7 @@ docker run -d --name "$P-pub" --label "mbt.run=$P" --network host -v "$WORK/stat
   "while :; do mosquitto_pub -h 127.0.0.1 -p $MQTT -t robot_state/json -f /state/robot_state.json; sleep 1; done" > /dev/null
 sleep 3
 kill -0 "$gate" 2> /dev/null || { bad "no front for the registry (port ${REG#*:} taken?)"; exit 1; }
+om_params 0 false
 # OpenMower's releases on github, as their feed: none until its case writes them. and the planner's github (gh/): its
 # repository's main as on github, no releases until their case
 mkdir -p "$WORK/feed" "$GH.git/info" "$GH/releases"
@@ -1251,8 +1255,16 @@ until_true "s.get('updater', '').startswith('updated') and 'b200000' in s.get('u
   bad "its release: $(val "s.get('updater_release')")"
 until_true "any('waiting (night)' in l for l in d.get('log', []))" 300 && [ "$(val "s.get('night_done')")" != "$DAY" ] &&
   ok "its new version runs the night, it waits for the dock" || bad "the night with the mower out: $(val "s.get('result')")"
-# (it looks again in 10 minutes: started again in its window it doesn't wait for that)
+# (it looks again in 10 minutes: started again in its window it doesn't wait for that. OpenMower on automatic and paused
+# first: left as it is for the night, its restart would end that)
+om_params 2 true
 mower docked
+docker restart -t 1 "$P-updater" > /dev/null
+until_true "s.get('night_done') == '$DAY' and s.get('result') != 'running'" 420 && [ "$(val "s.get('openmower')")" = "error paused" ] &&
+  ! runs_on "$P-om" "$REG/$P-om:o7" && ok "OpenMower on automatic and paused left as it is for the night" ||
+  bad "paused on automatic at night: $(val "s.get('openmower')"), result $(val "s.get('result')")"
+om_params 0 false
+in_updater "status night_done"
 docker restart -t 1 "$P-updater" > /dev/null
 until_true "s.get('night_done') == '$DAY' and s.get('result') != 'running'" 420 && ok "the mower back, the night's run" ||
   bad "the night: $(val "s.get('night_done')"), result $(val "s.get('result')")"
