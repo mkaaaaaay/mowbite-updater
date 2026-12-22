@@ -298,12 +298,12 @@ ref_of() {
   if r=$(docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null); then echo "$r"; else gone_of "$1" | cut -d' ' -f2; fi
 }
 id_of() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
-# an image's bytes on disk as docker lists them, 0 when it isn't there. (inspect's Size is only the packed layers with
-# containerd's image store, as on OpenMowerOS)
+# an image's bytes on disk as docker lists them (-a: one without a tag too), 0 when it isn't there. (inspect's Size is
+# only the packed layers with containerd's image store, as on OpenMowerOS)
 image_bytes() {
   local i
   i=$(id_of "$1") || { echo 0; return; }
-  docker image ls --no-trunc --format '{{.ID}} {{.Size}}' 2>/dev/null | awk -v i="$i" "$bytes_awk"'$1 == i {print bytes($2); f = 1; exit} END {if (!f) print 0}'
+  docker image ls -a --no-trunc --format '{{.ID}} {{.Size}}' 2>/dev/null | awk -v i="$i" "$bytes_awk"'$1 == i {print bytes($2); f = 1; exit} END {if (!f) print 0}'
 }
 # (a container waiting for its next restart counts as running for docker, not here)
 running() { [ "$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" = running ]; }
@@ -2648,7 +2648,8 @@ om_spare() {
 os_spare() {
   [ -n "$(get os_stack)" ] && ! os_busy && ! nokeep_busy && [ "$(kind openmower)" = openmower ] && running "$OM" &&
     [ -z "$(os_ps -q)" ] || return 0
-  docker images -q --no-trunc "$OS_REPO" 2> /dev/null | sort -u
+  # (-a: pulled by its digest it has no tag with docker's classic image store)
+  docker images -aq --no-trunc "$OS_REPO" 2> /dev/null | sort -u
 }
 
 # form: status os_switch yes <MB downloaded> keep|drop import|kept
@@ -4043,7 +4044,7 @@ check_room() {
   [ -z "$om" ] || omb=${om#* } om=${om%% *}
   named=" $(compose_refs | tr '\n' ' ') $(for p in $(part_ids); do get "pending_$p" | cut -d' ' -f1; done | tr '\n' ' ') "
   # (a test on a pc with images and containers of its own: only the ones with this label, TEST_LABEL=<key>=<value>)
-  [ -n "${TEST_LABEL:-}" ] && only=" $(docker images -q --no-trunc --filter "label=$TEST_LABEL" | sort -u | tr '\n' ' ') "
+  [ -n "${TEST_LABEL:-}" ] && only=" $(docker images -aq --no-trunc --filter "label=$TEST_LABEL" | sort -u | tr '\n' ' ') "
   # (one look at docker's disk: the images, then the build cache)
   df=$(mktemp)
   docker system df -v --format '{{json .Images}}\n{{json .BuildCache}}' > "$df" 2>/dev/null

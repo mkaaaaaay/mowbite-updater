@@ -94,8 +94,9 @@ image)
       ;;
     esac
     ;;
-  # (ls: their sizes as docker lists them, from sizes "<id> <size>", else 1kB)
-  --no-trunc) for i in $(cut -d' ' -f1 $F/layers); do echo "$i $(awk -v i="$i" '$1 == i {print $2}' $F/sizes 2> /dev/null | grep . || echo 1kB)"; done ;;
+  # (ls: their sizes as docker lists them, from sizes "<id> <size>", else 1kB. without a tag only with -a, as its cli
+  # from 29 on)
+  -a | --no-trunc) for i in $(cut -d' ' -f1 $F/layers); do [ "$1" = -a ] || awk -v i="$i" '$2 == i && $1 !~ /@/ {f = 1} END {exit !f}' $F/refs || continue; echo "$i $(awk -v i="$i" '$1 == i {print $2}' $F/sizes 2> /dev/null | grep . || echo 1kB)"; done ;;
   *) [ -n "$(id_of "$1")" ]; exit ;;
   esac
   ;;
@@ -134,9 +135,10 @@ rmi)
   sed -i "\|^$i |d" $F/layers
   ;;
 images)
-  [ "$2" = -aq ] && { [ -e $F/no_list ] || cut -d' ' -f1 $F/layers 2> /dev/null; exit 0; }
   for f; do :; done
-  cat "$F/rows/$(echo "$f" | tr / _)" 2> /dev/null
+  [ "$f" = --no-trunc ] && { [ -e $F/no_list ] || cut -d' ' -f1 $F/layers 2> /dev/null; exit 0; }
+  # (rows without a tag only with -a, as above, with -q their ids alone)
+  awk -v o="$2" 'o ~ /^-a/ || $1 != "<none>" {print o ~ /q/ ? $NF : $0}' "$F/rows/$(echo "$f" | tr / _)" 2> /dev/null
   ;;
 ps)
   # (by a compose service: those with it in service)
@@ -2057,6 +2059,16 @@ os_look
 [ "$(get os_switch)" = "no room 2174 1000" ] || bad "os: room with OpenMower's image counted that isn't: $(get os_switch)"
 # (OpenMower's and the OS's images as big as on a mower)
 big_sizes() { printf 'sha256:om 5.8GB\nsha256:os 1.3GB\n' > /fake/sizes; }
+# (an image without a tag has its size too)
+(
+  echo 'sha256:nt l9' >> /fake/layers
+  echo 'r/nt@sha256:d9 sha256:nt sha256:d9' >> /fake/refs
+  echo 'sha256:nt 600MB' > /fake/sizes
+  [ "$(image_bytes sha256:nt)" = 600000000 ] || bad "an image without a tag: $(image_bytes sha256:nt) bytes"
+  sed -i '/sha256:nt/d' /fake/layers /fake/refs
+  rm -f /fake/sizes
+  exit "$fails"
+) || fails=$?
 big_sizes
 os_look
 [ "$(get os_switch)" = "yes 230 drop import" ] || bad "os: not offered with OpenMower deleted first: $(get os_switch)"
@@ -2552,7 +2564,7 @@ alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om && no_notes || bad "os: the tap after didn't go on: $(get os)"
 # back on OpenMower: the OS's image offered to make room only while nothing of the OS goes on, deleted with its
 # containers only with the mower still, its stack's files kept
-echo sha256:os > /fake/rows/r_os
+echo '<none> sha256:os' > /fake/rows/r_os
 (
   check_room() { { echo "cache 0"; for i in $(os_spare); do echo "img ${i#sha256:} 241172480 r/os:t1 os"; done; } > "$STATE/room"; }
   [ "$(os_spare)" = sha256:os ] || bad "os: its image not offered back on OpenMower: $(os_spare)"
