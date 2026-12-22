@@ -29,6 +29,9 @@
 #   POST ?sound         lines "<name> <value>": OpenMower's sound settings (enabled true|false, volume -1 to 100,
 #                       language one of sound_languages) into mower_params.yaml the same way, only while sound_values
 #                       is there
+#   POST ?mode          the line "automatic_mode <0|1|2>": OpenMower's mode for its next start into mower_params.yaml
+#                       within the next minute, nothing restarted or held, so also while it mows. status mode,
+#                       mode_value
 #   POST ?room          list what can be deleted to make room
 #   POST ?free=<what>   delete img:<id> (one from that list), all but the ways back or cache (the build cache)
 #   POST ?containers    list the containers of the stacks (in the GET's containers)
@@ -175,6 +178,13 @@ POST)
     [ "$len" -gt 0 ] && [ "$len" -le 1000 ] && [ -n "$(get sound_values)" ] || plain bad
     pairs=$(head -c "$len" | sound_valid "$(get sound_languages)") || plain bad
     request "sound $pairs"
+    ;;
+  # OpenMower's automatic_mode for mower_params.yaml, one line "automatic_mode <0|1|2>"
+  mode)
+    len=${CONTENT_LENGTH:-0}
+    [ "$len" -gt 0 ] && [ "$len" -le 1000 ] || plain bad
+    line=$(head -c "$len" | mode_valid) || plain bad
+    request "mode $line"
     ;;
   self) request self ;;
   room) request room ;;

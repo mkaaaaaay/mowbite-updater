@@ -3,7 +3,8 @@
 # (fake/), the mower, the schedule's hold and a restart are functions that say what they were asked. the data kept
 # (pieces, rights, the newest two and the one put back, a piece that isn't there, a full disk, a helper that fails),
 # put back (checked first, kept first, nothing when it can't), what the format of the data says, going back with it,
-# a calibration and the sound settings in mower_params.yaml (each kind's copies apart, the rest of the file as it was),
+# a calibration, the sound settings and the mode in mower_params.yaml (each kind's copies apart, the rest of the file
+# as it was),
 # by hand from its page, a stop halfway, what a pull by its digest leaves, the rest of a request after its own update,
 # its own update seen running and answering for 45 s or put back, and OpenMower updated without a copy (offered or not,
 # done, a download that fails and its tries, a version that doesn't run, a stop halfway, a build that fails, all of it
@@ -426,6 +427,34 @@ sh /r/calib.sh undo m.yaml > /dev/null
 sh /r/calib.sh sound ll/services/sound undo m.yaml > /dev/null
 [ "$(grep -cE 'ticks_per_m: 1200$|volume: 30$' /p/m.yaml)" = 2 ] || bad "copies: the sound's file before back not its own: $(cat /p/m.yaml)"
 rm -rf /p
+# (the mode's as a third kind, all in the same second: each copy after those of all kinds, back of one not over a newer
+# one of another)
+mkdir -p /p /fake/same_second
+printf '#!/bin/sh\necho 5000\n' > /fake/same_second/date
+chmod 755 /fake/same_second/date
+printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\nmower_logic:\n  automatic_mode: 0\n' > /p/m.yaml
+kind_run() {
+  case $1 in calib) shift ;; sound) shift && set -- sound ll/services/sound "$@" ;; mode) shift && set -- mode mower_logic "$@" ;; esac
+  PATH=/fake/same_second:$PATH sh /r/calib.sh "$@"
+}
+kind_run calib write m.yaml ll/services/diff_drive/ticks_per_m 1100 > /dev/null
+kind_run sound write m.yaml volume 10 > /dev/null
+for v in 1 2 0; do kind_run mode write m.yaml automatic_mode $v > /dev/null; done
+set -- /p/m.yaml.mowbite-*
+[ "$*" = "/p/m.yaml.mowbite-5000 /p/m.yaml.mowbite-mode-5003 /p/m.yaml.mowbite-mode-5004 /p/m.yaml.mowbite-sound-5001" ] ||
+  bad "copies: with the mode's: $*"
+cp /p/m.yaml /p/m.now
+for v in calib sound; do
+  [ "$(kind_run $v back m.yaml)" = "refused changed_since" ] && cmp -s /p/m.yaml /p/m.now || bad "copies: $v back over a mode after it: $(cat /p/m.yaml)"
+done
+for v in "calib ll/services/diff_drive/ticks_per_m 1200" "sound volume 20"; do
+  # shellcheck disable=SC2086
+  set -- $v
+  kind_run "$1" write m.yaml "$2" "$3" > /dev/null
+  [ "$(kind_run mode back m.yaml)" = "refused changed_since" ] || bad "copies: mode back over a $1 after it"
+  [ "$(kind_run "$1" back m.yaml | cut -d' ' -f1)" = back ] && cmp -s /p/m.yaml /p/m.now || bad "copies: $1 after a mode not back: $(cat /p/m.yaml)"
+done
+rm -rf /p /fake/same_second
 # --- the sound settings from its interface to OpenMower started again on them ---
 sed 's|^request() {.*|request() { echo "$1" >> /fake/req; plain ok; }|' /r/www/cgi-bin/updater > /fake/cgi
 post() { printf '%s' "$2" | REQUEST_METHOD=POST CONTENT_TYPE=application/json QUERY_STRING=$1 CONTENT_LENGTH=${#2} sh /fake/cgi 2> /dev/null | tail -n1; }
@@ -518,6 +547,111 @@ printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n' > $PF
 )
 [ "$(get calib | cut -d' ' -f1)" = written ] && grep -q 'ticks_per_m: 1200$' $PF && [ "$(get calib_last | cut -d' ' -f2-)" = "ll/services/diff_drive/ticks_per_m 1000 1200" ] &&
   [ -n "$(get calib_backup)" ] || bad "calib: not written: $(get calib), $(get calib_last)"
+# --- OpenMower's mode for its next start from its interface into the file: nothing restarted, held or waited for ---
+rm -f /fake/req
+for v in 0 1 2; do
+  [ "$(post mode "$(printf 'automatic_mode %s\n' $v)")" = ok ] || bad "mode: the interface didn't take $v"
+done
+[ "$(tr '\n' '|' < /fake/req)" = "mode automatic_mode 0|mode automatic_mode 1|mode automatic_mode 2|" ] || bad "mode: asked for: $(cat /fake/req)"
+rm -f /fake/req
+for b in '' 'automatic_mode' 'automatic_mode 3' 'automatic_mode -1' 'automatic_mode 02' 'automatic_mode 1.0' 'automatic_mode 12' \
+  'automatic_mode 1 2' 'automatic_mode true' 'automatic_mode 1 # x' 'rain_mode 1' 'mower_logic/automatic_mode 1' 'xautomatic_mode 1' \
+  "$(printf 'automatic_mode 1\nautomatic_mode 2')" "$(printf 'automatic_mode 1\nrain_mode 2')" "$(printf 'rain_mode 2\nautomatic_mode 1')"; do
+  [ "$(post mode "$b")" = bad ] || bad "mode: the interface took $b"
+done
+[ ! -e /fake/req ] || bad "mode: asked for: $(cat /fake/req)"
+# (OpenMower with a file $1, as printf takes it, and the mower mowing)
+modes() {
+  fresh
+  echo "0 MOWING" > /fake/mower
+  # shellcheck disable=SC2059
+  printf "$1" > $PF
+  cp $PF /fake/params
+}
+MF='# made-up\nll:\n  services:\n    ntrip:\n      password: hush\nmower_logic:\n  rain_mode: 2\n  automatic_mode: 0   # by hand\n  sub:\n    automatic_mode: 1\nx: 1'
+# nothing asked of OpenMower or the schedule, and of the file's text only the one value in the status and the log
+aside() { ! called '^restart\|hold\|^stop\|^compose' && ! grep -q hush /st/status /st/log 2> /dev/null; }
+modes "$MF"
+mode_change 2
+[ "$(get mode | cut -d' ' -f1)" = written ] && [ "$(get mode_value)" = 2 ] && aside || bad "mode: not written: $(get mode), $(get mode_value), $(tr '\n' '|' < /fake/calls)"
+sed 's/^  automatic_mode: 0 /  automatic_mode: 2 /' /fake/params | cmp -s - $PF && ! cmp -s $PF /fake/params || bad "mode: not that line alone: $(cat $PF)"
+set -- $PF.mowbite-*
+case $* in "$PF.mowbite-mode-"[0-9]*) [ $# = 1 ] && cmp -s "$1" /fake/params ;; *) false ;; esac || bad "mode: its copy: $*"
+grep -q 'mode: automatic_mode 0 -> 2 in mower_params.yaml$' /st/log || bad "mode: its log: $(cat /st/log)"
+# there already: nothing written
+modes "$MF"
+mode_change 0
+set -- $PF.mowbite-*
+[ "$(get mode | cut -d' ' -f1)" = same ] && [ "$(get mode_value)" = 0 ] && cmp -s $PF /fake/params && [ ! -e "$1" ] && ! called ' write ' && aside ||
+  bad "mode: written though it's there: $(get mode), $*"
+# the key missing: made in its block with its indent, also in one without keys at the end of a file without a newline
+modes 'mower_logic:\n    # its own\n    rain_mode: 2\nx: 1\n'
+mode_change 1
+[ "$(get mode | cut -d' ' -f1)" = written ] && [ "$(get mode_value)" = 1 ] &&
+  printf 'mower_logic:\n    automatic_mode: 1\n    # its own\n    rain_mode: 2\nx: 1\n' | cmp -s - $PF || bad "mode: the key not made: $(get mode), $(cat $PF)"
+modes 'x: 1\nmower_logic:'
+mode_change 2
+[ "$(get mode_value)" = 2 ] && printf 'x: 1\nmower_logic:\n  automatic_mode: 2' | cmp -s - $PF || bad "mode: the key not made in an empty block: $(get mode), $(cat $PF)"
+# refused, the file as it was and no copy: "<why> <what the file has then>|<the file>"
+for w in 'stopped 0' 'os_host 0' 'no_params -' 'readonly -' 'no_file -' 'missing_mower_logic none|ll:\n  automatic_mode: 1\n' \
+  'not_a_block_mower_logic none|mower_logic: {}\n' 'not_a_number_now_automatic_mode other|mower_logic:\n  automatic_mode: true\n' \
+  'twice_automatic_mode other|mower_logic:\n  automatic_mode: 1\n  automatic_mode: 2\n' 'tabs -|mower_logic:\n\tautomatic_mode: 1\n'; do
+  case $w in *'|'*) modes "${w#*|}" ;; *) modes "$MF" ;; esac
+  w=${w%%|*}
+  why=${w% *}
+  case $why in
+  stopped) echo exited > /fake/c/om/status ;;
+  no_params) sed -i '/params/d' /fake/c/om/mounts ;;
+  readonly) sed -i '/params/s/true$/false/' /fake/c/om/mounts && why=no_params ;;
+  no_file) rm $PF ;;
+  esac
+  (
+    [ "$why" != os_host ] || os_host() { :; }
+    mode_change 2
+  )
+  set -- $PF.mowbite-*
+  [ "$(get mode | cut -d' ' -f1,3-)" = "refused $why" ] && [ "$(get mode_value)" = "${w#* }" ] && [ ! -e "$1" ] && aside &&
+    { [ "$why" = no_file ] || cmp -s $PF /fake/params; } || bad "mode: not refused as $w: $(get mode), $(get mode_value)"
+done
+# what the file has, as its status says it
+for w in '0|0' '1|1  # x' '2|2' 'other|3' 'other|2.0' 'other|"2"' 'other|auto'; do
+  modes "mower_logic:\n  automatic_mode: ${w#*|}\n"
+  mode_look
+  [ "$(get mode_value)" = "${w%%|*}" ] || bad "mode: ${w#*|} said as $(get mode_value)"
+done
+modes 'mower_logic:\n  rain_mode: 2\nautomatic_mode: 1\n'
+mode_look
+[ "$(get mode_value)" = none ] || bad "mode: one that isn't mower_logic's said: $(get mode_value)"
+# (read again only once it's MODE_EVERY old)
+(
+  up() { echo "$t"; }
+  t=5000
+  mode_look
+  t=5599
+  ! mode_due || bad "mode: read again after 599 s"
+  t=5600
+  mode_due || bad "mode: not read again after 600 s"
+  exit "$fails"
+) || fails=$?
+# a calibration after it, taken or not: the value said anew. one's back not over a mode after it, that stays
+for w in written error; do
+  modes 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\nmower_logic:\n  automatic_mode: 1\n'
+  echo 1 > /fake/mower
+  (
+    seen() { [ "$w" = written ]; }
+    change calib "ll/services/diff_drive/ticks_per_m 1200"
+  )
+  [ "$(get calib | cut -d' ' -f1)" = $w ] && [ "$(get mode_value)" = 1 ] || bad "mode: not said after a calibration ($w): $(get calib), $(get mode_value)"
+done
+(
+  seen() { :; }
+  change calib "ll/services/diff_drive/ticks_per_m 1200"
+  mode_change 2
+  : > /fake/calls
+  change calib back
+)
+[ "$(get calib | cut -d' ' -f1,3)" = "refused changed_since" ] && [ "$(grep -cE 'ticks_per_m: 1200$|automatic_mode: 2$' $PF)" = 2 ] && ! called '^restart' ||
+  bad "mode: a calibration's back over it: $(get calib), $(cat $PF)"
 rm -f /fake/params /fake/sounds /fake/req /fake/legacy
 # --- a stack's file changed: noted before it's in place, a stop in between leaves it as it was ---
 mkdir -p /cf

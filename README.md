@@ -62,7 +62,7 @@ the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 | **Way back** | A new version that doesn't work goes back to the one before by itself. You can also go back with a tap. |
 | **Data kept** | Before each update a copy of OpenMower's map and `mower_params.yaml` and of MowBite's settings and logs, the newest two. |
 | **Room** | Checks there's enough free space first and cleans up old versions afterwards. |
-| **Calibration and sounds** | Writes a calibration and OpenMower's sound settings from MowBite into `mower_params.yaml`, and keeps the file from before. |
+| **Calibration, sounds and mode** | Writes a calibration, OpenMower's sound settings and its mode from MowBite into `mower_params.yaml`, and keeps the file from before. |
 | **Itself** | Keeps itself up to date too, first. If its new version doesn't answer, the one before starts again. |
 | **MowBite OS** | **In progress:** the switch from OpenMower to [MowBite OS](https://github.com/mkaaaaaay/mowbite-os) and back. There is no release of MowBite OS for an OpenMower mower yet. |
 
@@ -191,6 +191,10 @@ without a crash.
 - **Sounds** (OpenMower 1.5.0 or newer, not in its legacy mode): on, volume and language from MowBite go into
   `mower_params.yaml` the same way, the language only as one of the sound files OpenMower has. Its copy of the file
   before is kept apart from the calibration's, and a calibration's "Back" isn't taken once sounds were set after it.
+- **Mode:** OpenMower takes its mode (manual, semi-automatic, automatic) from `mower_params.yaml` each time it starts.
+  When you change it in MowBite it goes in there too, right away, also while the mower is out: OpenMower isn't
+  restarted for it. Nothing is written while OpenMower is stopped or MowBite OS runs. Its copy of the file before is
+  kept apart too, and a calibration's "Back" isn't taken once the mode was changed after it.
 - **MowBite OS instead of OpenMower** (in progress, no release for an OpenMower mower yet): its card offers the switch
   once MowBite OS has a stable release for your mower and you picked your mower's model in MowBite (only the models
   that fit it). The release comes from MowBite's signed list of releases, its image by its digest. With the mower idle
@@ -270,6 +274,10 @@ network.
 - `POST ?sound` with lines `enabled true|false`, `volume <-1 to 100>`, `language <code>`: OpenMower's sounds into
   `mower_params.yaml` the same way, while `status.sound_values` is there, a language of `status.sound_languages`.
   `status.sound` says how it went
+- `POST ?mode` with the line `automatic_mode <0|1|2>`: OpenMower's mode for its next start into `mower_params.yaml`,
+  also while the mower is out, without a restart. `status.mode` says how it went (`written`, `same` when it was there
+  already, `refused` with why), `status.mode_value` what the file has: `0`, `1`, `2`, `none` without it, `other` for
+  another value, `-` when the file can't be read
 - `POST ?containers`: the containers of your stacks into the GET's `containers` (name, stack, state, since, restarts,
   image). `POST ?logs=<name>`: that container's last lines with passwords and logins out, then `GET ?logs`.
   `POST ?restart=<name>`: a running one of that list started again (OpenMower only idle in its dock, never next to

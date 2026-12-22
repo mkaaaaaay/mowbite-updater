@@ -190,6 +190,15 @@ sound_valid() {
     END { if (bad || out == "") exit 1; print out }
   '
 }
+# the block of OpenMower's automatic_mode in mower_params.yaml and its values: manual, semi-automatic, automatic
+MODE_BLOCK=mower_logic
+MODES='[0-2]'
+# a request for it, the one line "automatic_mode <value>": as it is, 1 when it isn't like that
+mode_valid() {
+  local l
+  l=$(cat)
+  valid "$l" "automatic_mode $MODES" && echo "$l"
+}
 
 # the repository of an image reference (its tag or digest off)
 repo_of() { printf '%s' "$1" | sed 's/@.*//; s/:[^:/]*$//'; }

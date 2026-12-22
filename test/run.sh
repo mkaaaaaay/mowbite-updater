@@ -1436,6 +1436,29 @@ until_true "s.get('calib', '').startswith('refused') and s.get('calib', '').ends
   cmp -s "$PF" "$WORK/params.sound" && ok "a calibration's back not over sounds set after it" || bad "back: $(val "s.get('calib')")"
 cp -p "$WORK/params.orig" "$PF"
 
+say "OpenMower's mode for its next start"
+post check > /dev/null
+until_true "s.get('mode_value') == 'none'" 120 && ok "said: none in the file yet" || bad "mode_value $(val "s.get('mode_value')")"
+[ "$(post mode "$(printf 'automatic_mode 3\n')")" = bad ] && [ "$(post mode "$(printf 'rain_mode 1\n')")" = bad ] &&
+  [ "$(post mode "$(printf 'automatic_mode 1\nautomatic_mode 2\n')")" = bad ] && ok "only one line with its three values" ||
+  bad "took another key, value or more than one line"
+was=$(docker inspect -f '{{.State.StartedAt}}' "$P-om")
+mower out
+[ "$(post mode "$(printf 'automatic_mode 1\n')")" = ok ] || bad "the mode wasn't taken"
+until_true "s.get('mode', '').startswith('written') and s.get('mode_value') == '1'" 60 && ok "written while it mows" ||
+  bad "mode: $(val "s.get('mode')"), mode_value $(val "s.get('mode_value')")"
+[ "$(diff "$WORK/params.orig" "$PF" | grep '^[<>]')" = ">   automatic_mode: 1" ] && ok "the key made in mower_logic, the rest as it was" ||
+  bad "the file: $(diff "$WORK/params.orig" "$PF" | tr '\n' ' ')"
+[ "$(stat -c '%u:%g %a' "$PF")" = "$(stat -c '%u:%g %a' "$WORK/params.orig")" ] && ok "its owner and mode as before" ||
+  bad "owner and mode $(stat -c '%u:%g %a' "$PF")"
+[ "$(docker inspect -f '{{.State.StartedAt}}' "$P-om")" = "$was" ] && [ -z "$(kept mowbite/hold)" ] && ok "OpenMower not started again, the schedule not held" ||
+  bad "OpenMower started again or the schedule held: $(kept mowbite/hold)"
+cp -p "$PF" "$WORK/params.mode"
+post mode "$(printf 'automatic_mode 1\n')" > /dev/null
+until_true "s.get('mode', '').startswith('same')" 60 && cmp -s "$PF" "$WORK/params.mode" && ok "there already: nothing written" || bad "mode: $(val "s.get('mode')")"
+mower docked
+cp -p "$WORK/params.orig" "$PF"
+
 say "the planner's releases"
 # (commits of this repository on github: OLD and NEW two before main, NEW's updater.sh differs from main's)
 OLD=e99c27c897eb2094d46771bdb6bdf99913346d6a

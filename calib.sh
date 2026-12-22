@@ -1,34 +1,34 @@
 #!/bin/sh
-# OpenMower's mower_params.yaml changed for a calibration or its sounds, run by the updater in a helper container of its
-# own image with only the file's folder at /p (no network, no docker): the values asked for and nothing else, the rest
-# of the file byte for byte. write: a copy of the file before as <file>.mowbite-<unix> (the newest 2 kept), the new one
-# written next to it with its owner and mode, renamed over it and read again to see it's what was meant. back: the
-# newest copy put back the same way, the file before it kept as .<file>.mowbite-before. undo: that one put back. a copy
-# gets its name only once it's compared and synced, and only a whole one is put back. read:
+# OpenMower's mower_params.yaml changed for a calibration, its sounds or its mode, run by the updater in a helper
+# container of its own image with only the file's folder at /p (no network, no docker): the values asked for and nothing
+# else, the rest of the file byte for byte. write: a copy of the file before as <file>.mowbite-<unix> (the newest 2
+# kept), the new one written next to it with its owner and mode, renamed over it and read again to see it's what was
+# meant. back: the newest copy put back the same way, the file before it kept as .<file>.mowbite-before. undo: that one
+# put back. a copy gets its name only once it's compared and synced, and only a whole one is put back. read:
 # the values of the paths as the file has them. a path is its keys joined by / (ll/services/x). a value is a number,
 # true or false, or a text of letters, digits and _./- (a file's path), and only one of the same kind is changed.
-# sound <block>: keys of that block (ll/services/sound) instead of paths, the ones missing made (and the block too), its
-# own copies (<file>.mowbite-sound-<unix>, .<file>.mowbite-sound-before). back refuses when a copy of the other kind is
-# newer
-#   calib.sh [sound <block>] write <file> <path> <value> [<path> <value> ...]   "ok <path> <old, - when made> <new>" a
+# sound <block> or mode <block>: keys of that block (ll/services/sound, mower_logic) instead of paths, the ones missing
+# made (and the block too when it's in another one), its own copies (<file>.mowbite-sound-<unix>,
+# .<file>.mowbite-sound-before, the same with mode). back refuses when a copy of another kind is newer
+#   calib.sh [<kind> <block>] write <file> <path> <value> [<path> <value> ...]  "ok <path> <old, - when made> <new>" a
 #                                                                               line, then "backup <name>"
-#   calib.sh [sound <block>] back <file>                                        "back <name>"
-#   calib.sh [sound <block>] undo <file>                                        "undo"
-#   calib.sh [sound <block>] read <file> <path> [<path> ...]                    "<path> <value>" for each one it has,
+#   calib.sh [<kind> <block>] back <file>                                       "back <name>"
+#   calib.sh [<kind> <block>] undo <file>                                       "undo"
+#   calib.sh [<kind> <block>] read <file> <path> [<path> ...]                   "<path> <value>" for each one it has,
 #                                                                               "backup <name>" for the newest copy
 # "refused <why>" and 1 when it can't: a file it doesn't know how to change safely is left as it is
 set -u
 cd /p 2> /dev/null || { echo "refused no_folder"; exit 1; }
 block=
 mine=mowbite
-other=mowbite-sound
-if [ "${1:-}" = sound ]; then
+case ${1:-} in
+sound | mode)
   block=${2:-}
-  printf '%s' "$block" | grep -Eq '^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)+$' || { echo "refused no_block"; exit 1; }
-  mine=mowbite-sound
-  other=mowbite
+  printf '%s' "$block" | grep -Eq '^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$' || { echo "refused no_block"; exit 1; }
+  mine=mowbite-$1
   shift 2
-fi
+  ;;
+esac
 what=${1:-}
 file=${2:-}
 case $file in '' | */* | .*) echo "refused no_file"; exit 1 ;; esac
@@ -92,7 +92,7 @@ put() {
   return 1
 }
 
-# a path of the file: as asked, for sound a key of its block
+# a path of the file: as asked, with a block a key of it
 path_of() {
   if [ -z "$block" ]; then
     echo "$1"
@@ -123,9 +123,9 @@ time_of() {
   n=${1##*-}
   case $n in '' | *[!0-9]*) echo 0 ;; *) echo "$n" ;; esac
 }
-# where the keys missing in the sound block go: "<line> <indent of the block's name when it's made, else -1> <indent of
-# its keys>", after that line. only into a block of keys (nothing after its name, keys or nothing below it), a new block
-# only into ll/services
+# where the keys missing in the block go: "<line> <indent of the block's name when it's made, else -1> <indent of its
+# keys>", after that line. only into a block of keys (nothing after its name, keys or nothing below it), a new block
+# only into the one it's in (ll/services), none at the top of the file
 place() {
   printf '%s\n' "$k" | awk -v b="$block" '
     function ind(s) { return match(s, /[^ ]/) - 1 }
@@ -219,9 +219,9 @@ write)
     set -- $adds
     made=$(($# / 2 + (head >= 0)))
   fi
-  # (after the newest copy of either kind, also in the same second or when the clock went back)
+  # (after the newest copy of any kind, also in the same second or when the clock went back)
   t=$(date +%s)
-  for n in "$(newest "$mine")" "$(newest "$other")"; do
+  for n in "$file".mowbite*-[0-9]*; do
     n=$(time_of "$n")
     [ "$n" -lt "$t" ] || t=$((n + 1))
   done
@@ -297,8 +297,10 @@ write)
 back)
   last=$(newest "$mine")
   [ -n "$last" ] || { echo "refused no_backup"; exit 1; }
-  # (the file before it would take the other kind's change since along)
-  [ "$(time_of "$(newest "$other")")" -lt "$(time_of "$last")" ] || { echo "refused changed_since"; exit 1; }
+  # (the file before it would take another kind's change since along)
+  for n in "$file".mowbite*-[0-9]*; do
+    [ "$(time_of "$n")" -le "$(time_of "$last")" ] || { echo "refused changed_since"; exit 1; }
+  done
   whole "$last" || { echo "refused no_backup"; exit 1; }
   copy "$file" ".$file.$mine-before" && put "$last" || { echo "refused no_write"; exit 1; }
   echo "back $last"

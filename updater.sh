@@ -105,7 +105,7 @@ om_held() {
   case $a:$m:$r in [0-9]:true:[0-9] | [0-9]:false:[0-9]) ;; *) echo params && return ;; esac
   if [ "$a" = 2 ]; then
     if [ "$m" = true ] || [ "$r" = 2 ]; then echo paused; fi
-  elif calib_run read mower_logic/automatic_mode | grep -qx 'mower_logic/automatic_mode 2'; then
+  elif file_mode | grep -qx 2; then
     echo automatic
   fi
 }
@@ -3458,7 +3458,7 @@ os_om_back() {
   outcome os back "$(now)" ${how:-old}
 }
 
-# --- a calibration and OpenMower's sounds: values written into OpenMower's mower_params.yaml ---
+# --- a calibration, OpenMower's sounds and its mode: values written into OpenMower's mower_params.yaml ---
 
 # where the file lies, "<what to mount>|<file>": the mount of OpenMower's container at /data/params (a folder, or a
 # volume by its name), else a mower_params.yaml mounted on its own (its folder then). nothing when there's none, or
@@ -3473,16 +3473,31 @@ calib_where() {
       END { if (!found && one != "") print one }
     ' | grep .
 }
-# calib.sh in a helper of its own image with that folder alone and no network: what it says. first calib or sound
-# when it's for one of them (sound: the keys of its block, its own copies)
+# calib.sh in a helper of its own image with that folder alone and no network: what it says. first calib, sound or mode
+# when it's for one of them (sound and mode: the keys of its block, its own copies)
 calib_run() {
-  local w what s=
-  case $1 in calib) shift ;; sound) s=sound && shift ;; esac
+  local w what of=
+  case $1 in calib) shift ;; sound) of="sound $SOUND_BLOCK" && shift ;; mode) of="mode $MODE_BLOCK" && shift ;; esac
   what=$1
   shift
   w=$(calib_where) || return 1
-  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh ${s:+sound "$SOUND_BLOCK"} "$what" "${w#*|}" "$@" 2>&1
+  # shellcheck disable=SC2086
+  docker run --rm --network none --pull never -v "${w%%|*}:/p" --entrypoint sh "$(image_of "$ME")" /calib.sh $of "$what" "${w#*|}" "$@" 2>&1
 }
+# why nothing is written whatever is asked, nothing when it can be: OpenMower isn't started from here, nor next to
+# MowBite OS
+not_now() { if ! running "$OM"; then echo stopped; elif os_host; then echo os_host; fi; }
+# what calib.sh wrote ($2) in the log, for $1
+log_wrote() {
+  printf '%s\n' "$2" | while read -r w a b c; do
+    case $w in
+    ok) log "$1: $a $b -> $c in mower_params.yaml" ;;
+    back) log "$1: mower_params.yaml back to $a" ;;
+    esac
+  done
+}
+# why calib.sh wrote nothing as it says it, nothing when it didn't run
+refused_why() { printf '%s\n' "$1" | sed -n 's/^refused //p' | head -n1 | tr ' ' '_'; }
 # for apps: calib_paths "<name>:<path>:<unit>:<min>:<max>:<value>" each, only for the paths the file has, and
 # calib_backup <unix> of the newest copy before. neither when the file can't be found or read
 calib_look() {
@@ -3575,10 +3590,8 @@ change_name() { if [ "$1" = sound ]; then echo "sound settings"; else echo calib
 change() {
   local out img since what ph
   what=$(change_name "$1")
-  # (OpenMower stopped isn't started from here, nor next to MowBite OS)
-  if ! running "$OM" || os_host; then
-    out=os_host
-    running "$OM" || out=stopped
+  out=$(not_now)
+  if [ -n "$out" ]; then
     waits "$1"
     said "$1" refused "$(now)" "$out"
     log "$what: nothing written, $([ "$out" = stopped ] && echo "OpenMower doesn't run" || echo "MowBite OS runs on the mower")"
@@ -3613,19 +3626,14 @@ change() {
   ok* | back*) ;;
   *)
     unhold
-    out=$(printf '%s\n' "$out" | sed -n 's/^refused //p' | head -n1 | tr ' ' '_')
+    out=$(refused_why "$out")
     said "$1" refused "$(now)" "${out:-no_params}"
     log "$what: nothing written (${out:-no mower_params.yaml found that it can write})"
     "$1"_look
     return 1
     ;;
   esac
-  printf '%s\n' "$out" | while read -r w a b c; do
-    case $w in
-    ok) log "$what: $a $b -> $c in mower_params.yaml" ;;
-    back) log "$what: mower_params.yaml back to $a" ;;
-    esac
-  done
+  log_wrote "$what" "$out"
   # (what a calibration wrote, old and new, for apps: "<unix> <path> <old> <new> ...")
   # shellcheck disable=SC2046
   [ "$1" != calib ] || [ "$2" = back ] || status calib_last "$(now)" $(printf '%s\n' "$out" | awk '$1 == "ok" { print $2, $3, $4 }')
@@ -3633,16 +3641,76 @@ change() {
   # (what apps see of the file as it is now, before they see what came of it)
   if docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"; then
     "$1"_look
+    mode_look
     if [ "$2" = back ]; then said "$1" back "$(now)"; else said "$1" written "$(now)"; fi
   else
     log "$what: OpenMower didn't answer on it, back to the file before"
     if [ "$2" = back ]; then calib_run "$1" undo; else calib_run "$1" back; fi > /dev/null
     docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"
     "$1"_look
+    mode_look
     said "$1" error "$(now)" not_running
   fi
   status progress
   unhold
+}
+# automatic_mode as the file has it, a line each time it's there. 1 when the file can't be read
+file_mode() {
+  local out
+  out=$(calib_run read "$MODE_BLOCK/automatic_mode") || return 1
+  printf '%s\n' "$out" | sed -n "s|^$MODE_BLOCK/automatic_mode ||p"
+}
+# form: status mode_value 0|1|2|none|other|-, automatic_mode as the file has it: none when it hasn't, - when the file can't be read
+# for apps: read again after each change of the file, else every MODE_EVERY s at most (each look starts a helper)
+MODE_EVERY=600
+mode_look() {
+  local v
+  if ! v=$(file_mode); then
+    v=-
+  elif [ -z "$v" ]; then
+    v=none
+  elif ! valid "$v" "$MODES"; then
+    v=other
+  fi
+  mode_is "$v"
+}
+mode_is() {
+  status mode_value "$1"
+  mode_looked=$(up)
+}
+mode_due() { [ $(($(up) - ${mode_looked:-0})) -ge $MODE_EVERY ]; }
+# form: status mode written|same <unix s>
+# form: status mode refused <unix s> stopped|os_host|no_params|missing_mower_logic|not_a_block_mower_logic (else another why of calib.sh, _ for its spaces)
+# automatic_mode $1 written into the file for OpenMower's next start, unless it's there already. nothing restarted, held
+# or waited for: also out of the dock and while it mows
+mode_change() {
+  local out
+  out=$(not_now)
+  if [ -n "$out" ]; then
+    out="refused $out"
+  elif [ "$(file_mode)" = "$1" ]; then
+    out=same
+  else
+    out=$(calib_run mode write automatic_mode "$1")
+  fi
+  # (what apps see of the file as it is now, before they see what came of it)
+  case $out in
+  same)
+    mode_is "$1"
+    status mode same "$(now)"
+    ;;
+  ok*)
+    log_wrote mode "$out"
+    mode_is "$1"
+    status mode written "$(now)"
+    ;;
+  *)
+    mode_look
+    out=$(refused_why "$out")
+    status mode refused "$(now)" "${out:-no_params}"
+    log "mode: nothing written (${out:-no mower_params.yaml found that it can write})"
+    ;;
+  esac
 }
 
 # --- a container built from github ---
@@ -4536,8 +4604,9 @@ check_all() {
     alive
     check_room
     status disk_free "$(free_mb)"
-    # (what a calibration and the sound settings may write there, for apps)
+    # (what a calibration, the sound settings and the mode may write there, for apps)
     calib_look
+    mode_look
     os_index
     sound_look
     os_look
@@ -4735,6 +4804,7 @@ status taken
 status looking
 alive
 find_parts
+mode_look
 recover
 # (on the way to MowBite OS or back when it stopped: on from there)
 [ -z "$(get switch_os)" ] || alone os os_resume
@@ -4768,6 +4838,7 @@ while :; do
     self=""
     calib_req=""
     sound_req=""
+    mode_req=""
     nokeep=""
     switch=""
     while read -r w a b; do
@@ -4777,6 +4848,8 @@ while :; do
       calib) calib_req="$a${b:+ $b}" ;;
       # (the newest one: pairs "<name> <value>" checked by the interface)
       sound) sound_req="$a${b:+ $b}" ;;
+      # (the newest one: "automatic_mode <0|1|2>" checked by the interface)
+      mode) mode_req=$b ;;
       # (all: itself too, first)
       now)
         parts="$parts $a"
@@ -4825,6 +4898,8 @@ while :; do
       esac
     done < "$REQ.$$"
     rm -f "$REQ.$$"
+    # (before what restarts OpenMower: it starts on it)
+    [ -z "$mode_req" ] || mode_change "$mode_req"
     [ -z "$calib_req" ] || change calib "$calib_req"
     [ -z "$sound_req" ] || change sound "$sound_req"
     if [ -n "$switch" ]; then
@@ -4863,6 +4938,7 @@ while :; do
       log "$(change_name "$ch"): nothing written, the mower wasn't idle in the dock in time"
     fi
   done
+  if mode_due; then mode_look; fi
   # a request that came in while it was busy: at once, before the night's run or a look, its wake-up came while
   # nothing slept (one it can't take: next round, as before)
   [ -z "$stuck" ] && asked && continue
