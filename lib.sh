@@ -136,7 +136,7 @@ compose_in() {
 in_compose() { [ -n "$(label "$1" project)" ] && [ -f "$(label "$1" project.config_files | cut -d, -f1)" ]; }
 service() { label "$1" service; }
 
-# a value as it was set, or the default. the file is only ever written by the cgi, which checks what goes in
+# a value as it was set, or the default. the file is only ever written by conf_put, the cgi checks what goes in
 conf() {
   v=$(sed -n "s/^$1 //p" "$CONF" 2>/dev/null | head -n1)
   echo "${v:-$2}"
@@ -251,17 +251,30 @@ auto() { [ "$(conf "$1_auto" 0)" = 1 ]; }
 # whether the mower is counted, and what goes when it isn't
 count_on() { [ "$(conf count 1)" = 1 ]; }
 uncount() { rm -f "$STATE/count_id" "$STATE/count_day"; }
-# count 0 into the settings, the others as they are, under the same lock as a change on the page
-count_off() (
+# one change of the settings at a time: the next one waits and reads what this one wrote
+conf_lock() {
   exec 9> "$STATE/conf.lock"
-  timeout 5 flock 9 || exit 1
-  tmp=$(mktemp "$CONF.XXXXXX") || exit 1
-  if { [ ! -f "$CONF" ] || sed '/^count /d' "$CONF"; } > "$tmp" && echo "count 0" >> "$tmp" && mv "$tmp" "$CONF"; then
-    uncount
+  timeout 5 flock 9
+}
+# $1 as all of the settings, written in one go: a full disk leaves the ones there were. not counted: its id gone right away
+conf_put() {
+  local tmp
+  tmp=$(mktemp "$CONF.XXXXXX") || return 1
+  if { [ -z "$1" ] || printf '%s\n' "$1"; } > "$tmp" && mv "$tmp" "$CONF"; then
+    count_on || uncount
   else
     rm -f "$tmp"
-    exit 1
+    return 1
   fi
+}
+# count 0, the other settings as they are (a subshell: the updater's own lock is on 9 too)
+count_off() (
+  conf_lock || exit 1
+  out=$(
+    if [ -f "$CONF" ]; then sed '/^count /d' "$CONF" || exit 1; fi
+    echo "count 0"
+  ) || exit 1
+  conf_put "$out"
 )
 # the number of a new data copy or rollback tag: after the newest there ($1), also when the clock went back
 stamp() {

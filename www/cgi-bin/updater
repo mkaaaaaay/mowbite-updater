@@ -99,10 +99,7 @@ POST)
       [ -z "$v" ] || echo "$1 $v"
     }
     mkdir -p "$STATE"
-    # (one change at a time: the next one waits and reads what this one wrote)
-    exec 9> "$STATE/conf.lock"
-    timeout 5 flock 9 || plain failed
-    # (all of it first, then written in one go and checked: a full disk leaves the settings there were)
+    conf_lock || plain failed
     out=$(
       # the settings of a part not there right now (its stack down) stay
       known=" at days picked os os_model count "
@@ -141,14 +138,8 @@ POST)
         fi
       done
     )
-    tmp=$(mktemp "$CONF.XXXXXX") || plain failed
-    # (not counted: its id gone right away)
-    if { [ -z "$out" ] || printf '%s\n' "$out"; } > "$tmp" && mv "$tmp" "$CONF"; then
-      count_on || uncount
-      plain ok
-    fi
-    rm -f "$tmp"
-    plain failed
+    conf_put "$out" || plain failed
+    plain ok
     ;;
   now) request "now all" ;;
   now=* | back=*) is_part "$p" && request "${QUERY_STRING%%=*} $p" ;;
