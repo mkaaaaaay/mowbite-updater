@@ -1791,11 +1791,12 @@ map_perm=$(perm "$WORK/ros/map.json")
 # OpenMower's containers, whether they run and their restart policies; the offer looked at from now
 om_boxes() { docker inspect -f '{{.Name}}:{{.State.Running}}:{{.HostConfig.RestartPolicy.Name}}' "$P-om" "$P-broker" "$P-pub" "$P-mowbite" "$P-planner" 2> /dev/null; }
 os_boxes() { docker ps -a --filter "label=mbt.run=$P" --format '{{.Names}}:{{.State}}' | grep -E -- "-(om|broker|pub|mowbite|planner|os|osmqtt):" | tr '\n' ' '; }
-look_os() {
+look_over() {
   t=$(date +%s)
   post check > /dev/null
-  until_true "int(s.get('checked', 0)) >= $t and not s.get('looking') and s.get('os_switch', '').$1" 120
+  until_true "int(s.get('checked', 0)) >= $t and not s.get('looking')${1:+ and $1}" 120
 }
+look_os() { look_over "s.get('os_switch', '').$1"; }
 was=$(om_boxes)
 mower docked
 look_os "startswith('no model')" && [ "$(val "s.get('os_models')")" = nx60i ] &&
@@ -1938,9 +1939,7 @@ rm -f "$WORK/state/os-uncounted"
 # over)
 post conf "count 1" > /dev/null
 docker exec "$P-updater" sh -c "echo 1 > '$STATE/count_from'"
-t=$(date +%s)
-post check > /dev/null
-until_true "int(s.get('checked', 0)) >= $t and not s.get('looking')" 120 || bad "no look to count at"
+look_over || bad "no look to count at"
 cid=$(docker exec "$P-updater" cat "$STATE/count_id" 2> /dev/null)
 n=$(grep -c . "$WORK/feed/count" 2> /dev/null)
 [ ${#cid} = 32 ] && [ "${n:-0}" -ge 1 ] && [ "${n:-0}" -le 2 ] &&

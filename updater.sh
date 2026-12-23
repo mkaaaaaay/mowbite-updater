@@ -3461,18 +3461,20 @@ os_sounds() {
 }
 # board_sounds of the OS's sound.list: own, quiet, pending, null, or nothing
 os_board_sounds() { os_rpc sound.list | grep -o '"board_sounds":[^,}]*' | head -n1 | sed 's/^[^:]*://; s/"//g'; }
+# its count is off (no answer or an OS that doesn't know it: no)
+os_uncounted() { os_rpc count.get | grep -q '"enabled":false'; }
 # the OS's map for OpenMower: exported into the stack's export folder (map.json, report.json with what OpenMower can't
 # take: lost), map then. 2 from it (the mower isn't idle): nothing changed. else (the OS doesn't run, its export fails)
 # OpenMower's data as before the way there, old. its count off: the updater's too, never on again by itself
 os_export() {
-  local dir c rc count how=old
+  local dir c rc uncounted="" how=old
   progress os export
   dir=$(os_dir)/export
   rm -f "$dir/map.json" "$dir/report.json"
   c=$(os_box os)
   if [ -n "$c" ] && running "$c"; then
     os_sounds
-    count=$(os_rpc count.get)
+    os_uncounted && uncounted=1
     timeout 60 docker exec "$c" mowbite-migrate export /export >> "$LOG" 2>&1
     rc=$?
     case $rc in
@@ -3506,13 +3508,13 @@ os_export() {
       log "os: its export failed ($rc), OpenMower keeps its map from before"
       ;;
     esac
-    case $count in
-    *'"enabled":false'*)
-      if count_on; then
-        if count_off; then log "os: the count is off on MowBite OS, the updater's now too"; else log "os: the updater's count can't be turned off"; fi
+    if [ -n "$uncounted" ] && count_on; then
+      if count_off; then
+        log "os: the count is off on MowBite OS, the updater's now too"
+      else
+        log "os: the updater's count can't be turned off"
       fi
-      ;;
-    esac
+    fi
   else
     log "os: MowBite OS doesn't run, OpenMower keeps its map from before"
   fi
@@ -4584,11 +4586,16 @@ COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
 COUNT_AFTER=1500
 count() {
   local day id m v a="" c=release
+  count_on || uncount
   # (for its page: its switch does nothing there)
-  if os_host; then status count os; else status count; fi
-  count_on || { uncount; return 0; }
+  if os_host; then
+    status count os
+    return 0
+  fi
+  status count
+  count_on || return 0
   day=$(date +%F)
-  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy && [ -z "$(get count)" ] || return 0
+  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy || return 0
   id=$(cat "$STATE/count_id" 2> /dev/null)
   if [ -z "$id" ]; then
     [ -s "$STATE/count_from" ] || now > "$STATE/count_from"
