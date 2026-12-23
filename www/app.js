@@ -1515,6 +1515,12 @@ const OS_TOOK = {
   part: "switched to MowBite OS: OpenMower's map was imported, but not all settings. Check the settings in MowBite",
   unknown: "switched to MowBite OS, but what was imported from OpenMower couldn't be read. Check the map and settings in MowBite",
 };
+// why OpenMower kept its own map on the way back (os "back <unix> old <why>")
+const OS_KEPT = {
+  unsafe: "back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it",
+  datum: "back on OpenMower with its own map from before the switch: The MowBite OS map has a different reference point or it couldn't be checked. The areas would have ended up in the wrong place. Changes made to the map in MowBite OS aren't included",
+  empty: 'back on OpenMower with its own map from before the switch: The MowBite OS map has no areas',
+};
 // how the last one ended, like a part's result
 function osResult() {
   const [state, a, b, c] = S('os').split(' ');
@@ -1527,9 +1533,7 @@ function osResult() {
     case 'rolled_back':
       return warn(tr("MowBite OS didn't run as it should: {why}. OpenMower runs again as before.", {why: trWhy(OS_WHY, a)}));
     case 'back':
-      if (b === 'old' && c === 'unsafe') return warn(tr("back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it"));
-      if (b === 'old' && c === 'datum') return warn(tr("back on OpenMower with its own map from before the switch: The MowBite OS map has a different reference point or it couldn't be checked. The areas would have ended up in the wrong place. Changes made to the map in MowBite OS aren't included"));
-      if (b === 'old' && c === 'empty') return warn(tr('back on OpenMower with its own map from before the switch: The MowBite OS map has no areas'));
+      if (b === 'old' && OS_KEPT[c]) return warn(tr(OS_KEPT[c]));
       if (b !== 'map') return ok(tr('back on OpenMower, with its own map from before the switch'));
       return c === 'lost' ? warn(tr("back on OpenMower with the map from MowBite OS, some areas couldn't be taken over")) : ok(tr('back on OpenMower, with the map from MowBite OS'));
     case 'error':
