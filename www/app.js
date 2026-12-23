@@ -506,6 +506,9 @@ const DE = {
   'Pick an app': 'App auswählen',
   'Pick an app…': 'App auswählen…',
   'Add': 'Aufnehmen',
+  'Count this mower': 'Diesen Mäher mitzählen',
+  'To count how many mowers use MowBite, the mower sends MowBite a random ID, its system and model, and the version and update channel of its MowBite software, at most once a day. The counter keeps the country the request came from, but no IP address. Turned off, it sends nothing and the ID is deleted.':
+    'Um zu zählen, wie viele Mäher MowBite nutzen, sendet der Mäher höchstens einmal täglich eine zufällige Kennung, sein System und Modell sowie Version und Update-Kanal seiner MowBite-Software an MowBite. Vom Absender behält der Zähler nur das Land, keine IP-Adresse. Schaltest du das aus, wird nichts mehr gesendet und die Kennung gelöscht.',
   'Log': 'Protokoll',
   'Newest at the top': 'Neueste oben',
 };
@@ -1831,6 +1834,18 @@ function scheduleCard() {
   );
 }
 
+// the count of mowers, on or off. not on MowBite OS: that one counts itself, its switch is in MowBite
+function countCard() {
+  if (osBusy() || S('count') === 'os') return null;
+  return h('div', {class: 'card'},
+    h('label', {class: 'check'},
+      h('input', {type: 'checkbox', 'data-key': 'count', checked: st.conf.count !== 0, onchange: (e) => setConf({count: e.target.checked ? 1 : 0})}),
+      tr('Count this mower')),
+    dim(tr('To count how many mowers use MowBite, the mower sends MowBite a random ID, its system and model, and the version and update channel of its MowBite software, at most once a day. The counter keeps the country the request came from, but no IP address. Turned off, it sends nothing and the ID is deleted.')),
+    failedHere('count'),
+  );
+}
+
 // the top: what there is to do or what's going on, the mower, when it updates by itself, and the buttons for all
 let said = null;
 let saying = {text: '', bad: false};
@@ -2172,6 +2187,7 @@ function render() {
     others.length > 0 && h('h2', {class: 'groupHead'}, tr('Other apps')),
     ...others.map(partCard),
     PARTS().some((p) => autoOn(p.id)) && scheduleCard(),
+    countCard(),
     h('p', {class: 'dim foot'}, tr("If a new version doesn't start, it goes back to the one before. Afterwards it clears away old versions.")),
     roomFold(),
     containerFold(),

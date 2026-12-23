@@ -210,6 +210,31 @@ const STATUS = JSON.stringify({
     if (!!find(p, 'switch:anyway') !== anyway) bad('on MowBite OS (' + os + '): back anyway ' + !anyway);
     if (os === 'switched 1 import' && /took over|imported/.test(text)) bad('on MowBite OS: said twice: ' + text);
   }
+  // the count: its switch as it's set, off with a tap. not on MowBite OS, which counts itself
+  for (const [status, count, want] of [
+    [{}, 1, true],
+    [{}, 0, false],
+    [{count: 'os'}, 1, null],
+    [{os_ran: 'om:no:running', os_switch: 'on 1'}, 1, null],
+  ]) {
+    answer = {status: 200, text: JSON.stringify({...room, conf: {...room.conf, count}, status: {...room.status, os_ran: '', os_switch: '', ...status}})};
+    await run('load()');
+    const c = run('countCard()');
+    const box = c && find(c, 'count');
+    if (want === null ? c : !box || !!box.checked !== want || !c.textContent.includes('the ID is deleted')) bad('the count ' + count + ' ' + JSON.stringify(status) + ': ' + (box ? box.checked : c));
+    if (want) {
+      let sent = '';
+      const was = ctx.fetch;
+      ctx.fetch = async (url, o) => {
+        if (o && o.method === 'POST') sent = url + ' ' + o.body;
+        return {ok: true, status: 200, text: async () => 'ok'};
+      };
+      box.on.change[0]({target: {checked: false}});
+      await wait(50);
+      ctx.fetch = was;
+      if (!/conf count 0\n$/.test(sent)) bad('the count not turned off: ' + sent);
+    }
+  }
   // back on OpenMower with its own map: why
   for (const [why, want] of [['datum', 'reference point'], ['empty', 'has no areas'], ['unsafe', 'area mowed'], ['silent', 'its own map']]) {
     answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, os: 'back 1 old ' + why, os_switch: 'no firmware', os_ran: ''}})};
