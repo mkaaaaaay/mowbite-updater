@@ -63,12 +63,11 @@ MQTT_PUB_OPTS=${XDG_CONFIG_HOME:-$HOME/.config}/mosquitto_pub
 # "0 <state>" (MOWING, IDLE out of the dock or with the dock's power gone, unknown while OpenMower doesn't answer),
 # nothing when there's no broker to ask. mqtt: with $2 also one the broker kept
 mqtt() {
-  local t="$1" old=-R
-  [ -z "${2:-}" ] || old=
+  local t="$1" kept="${2:-}"
   set -- -h "${MQTT_HOST:-127.0.0.1}" -p "${MQTT_PORT:-1883}"
+  [ -n "$kept" ] || set -- "$@" -R
   [ -n "$MQTT_USER" ] && [ ! -s "$MQTT_OPTS" ] && set -- "$@" -u "$MQTT_USER" -P "$MQTT_PASSWORD"
-  # shellcheck disable=SC2086
-  timeout 10 mosquitto_sub "$@" -t "$t" $old -C 1 -W 6 2> /dev/null
+  timeout 10 mosquitto_sub "$@" -t "$t" -C 1 -W 6 2> /dev/null
 }
 mower() {
   local s rc state charging sub
@@ -2555,8 +2554,8 @@ os_labels() {
 }
 # the value of label $1 in the json on stdin
 label_in() { tr -d '\n' | sed -n "s/.*\"$(echo "$1" | sed 's/\./\\./g')\": *\"\([^\"]*\)\".*/\1/p"; }
-# the firmware major the OS's image $1 expects
-os_fw_major() { os_labels "$1" | label_in "$OS_FW_LABEL" | grep -x '[0-9][0-9]*'; }
+# the firmware major the OS's image with the labels $1 expects
+os_fw_major() { printf '%s' "$1" | label_in "$OS_FW_LABEL" | grep -x '[0-9][0-9]*'; }
 # the board's services as OpenMower takes them, "<service>:<version>" a line. it only drives on a firmware with exactly
 # these, so the board has them
 om_services() {
@@ -2564,10 +2563,10 @@ om_services() {
   timeout 20 docker exec "$OM" sh -c 'for f in /opt/open_mower_ros/services/*_service.json; do tr -d " \t\r\n" < "$f"; echo; done' 2> /dev/null |
     sed -n 's/.*"type":"\([A-Za-z0-9]*Service\)".*/\1 &/p' | sed -n 's/^\([^ ]*\) .*"version":\([0-9]*\).*/\1:\2/p'
 }
-# the board has each service the OS's image $1 needs, in a version it takes
+# the board has each service the OS's image with the labels $1 needs, in a version it takes
 os_services_fit() {
   local need have s v
-  need=$(os_labels "$1" | label_in "$OS_SERVICES_LABEL")
+  need=$(printf '%s' "$1" | label_in "$OS_SERVICES_LABEL")
   have=$(om_services)
   for s in ${need:-$OS_SERVICES}; do
     v=$(printf '%s\n' "$have" | sed -n "s/^${s%%:*}://p" | head -n1)
@@ -2577,8 +2576,11 @@ os_services_fit() {
 # the board's firmware fits the OS: OpenMower runs on it (no FIRMWARE_INCOMPATIBLE, so it's OM_FW_MAJOR) and the OS's
 # image expects that one and takes its services
 os_fw_fits() {
+  local labels
   fw_blocked
-  [ $? -eq 1 ] && [ "$(os_fw_major "$(os_ref)")" = "$OM_FW_MAJOR" ] && os_services_fit "$(os_ref)"
+  [ $? -eq 1 ] || return 1
+  labels=$(os_labels "$(os_ref)")
+  [ "$(os_fw_major "$labels")" = "$OM_FW_MAJOR" ] && os_services_fit "$labels"
 }
 # on its way or on the OS: OpenMower's containers stopped or about to be
 os_busy() { [ -n "$(get switch_os)$(get os_ran)" ]; }
@@ -2754,7 +2756,7 @@ os_look() {
     mb=$(layers_mb "$STATE/os.layers")
     os_need=$(pull_mb "$STATE/os.layers")
   fi
-  os_services_fit "$ref" || { status os_switch no firmware; return 1; }
+  os_services_fit "$(os_labels "$ref")" || { status os_switch no firmware; return 1; }
   have=$(room_mb)
   if [ "$os_need" -le "$have" ]; then
     os_way=keep
@@ -2936,7 +2938,7 @@ os_there() {
     return 1
   fi
   if ! os_fw_fits; then
-    log "os: the board's firmware major isn't known to fit MowBite OS ($(os_ref)), OpenMower stays"
+    log "os: the board's firmware isn't known to fit MowBite OS ($(os_ref)), OpenMower stays"
     outcome os error firmware
     return 1
   fi
@@ -3305,8 +3307,7 @@ os_seen() {
 # access is no fault
 os_took() {
   local n
-  n=$(docker run --rm --network none --pull never --mount "type=bind,src=$(env_val "$(os_dir)/.env" MOWBITE_DATA_DIR),dst=/d,readonly" \
-    --entrypoint cat "$(image_of "$ME")" /d/migrate.json 2> /dev/null | tr -d ' \t\r\n')
+  n=$(data_run "$(env_val "$(os_dir)/.env" MOWBITE_DATA_DIR)|migrate.json" show 1 2> /dev/null | tr -d ' \t\r\n')
   case $n in *'"taken":['*) ;; *) echo unknown && return ;; esac
   if ! printf '%s' "$n" | sed 's/.*"taken":\[\([^]]*\)\].*/\1/' | tr ',' '\n' | grep -qxF '"map"'; then
     echo nomap
@@ -3492,7 +3493,7 @@ os_export() {
       return 1
       ;;
     *)
-      # (on after a stop halfway nothing asked the dock, and an export that fails doesn't say the mower is idle)
+      # (an export that fails doesn't say the mower is idle)
       if ! docked; then
         log "os: its export failed ($rc) and the mower isn't idle in the dock, MowBite OS stays"
         os_stays

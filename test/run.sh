@@ -1799,15 +1799,13 @@ post conf "os_model nx60i" > /dev/null
 look_os "startswith('no datum')" && ok "not offered without the datum of its map" ||
   bad "without the datum: $(val "s.get('os_switch')")"
 sed -i '/^    gps:$/a\      datum_lat: 52.1\n      datum_long: 9.7\n      datum_height: 60.5' "$WORK/params/mower_params.yaml"
-look_os "endswith(' keep import')" && [ "$(said os_switch)" = yes ] &&
-  ok "offered next to OpenMower's image, to import its data" || bad "the offer: $(val "s.get('os_switch')")"
-
 # (a firmware with services the OS doesn't know)
 fw_json=/opt/open_mower_ros/services/mower_service.json
 docker exec "$P-om" sed -i 's/"version": 2/"version": 3/' "$fw_json"
 look_os "startswith('no firmware')" && ok "not offered with a firmware it doesn't work with" || bad "a newer firmware: $(val "s.get('os_switch')")"
 docker exec "$P-om" sed -i 's/"version": 3/"version": 2/' "$fw_json"
-look_os "endswith(' keep import')" || bad "the offer after it: $(val "s.get('os_switch')")"
+look_os "endswith(' keep import')" && [ "$(said os_switch)" = yes ] &&
+  ok "offered next to OpenMower's image, to import its data" || bad "the offer: $(val "s.get('os_switch')")"
 
 # (the battery under 50 %: nothing stopped)
 echo '{"current_state":"IDLE","is_charging":true,"battery_percentage":0.3}' > "$WORK/state/robot_state.json"
