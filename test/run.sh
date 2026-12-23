@@ -165,7 +165,7 @@ cleanup() {
 # (ends at once), nostart (can't be started), bare (stays, nothing for a planner), mowbite (says its version $4), raise
 # and touch (MowBite that changes a file in /data and doesn't answer, raise its schema too).
 # OpenMower's with a rostopic that gives its emergency's reason from the file state/reason-<tag> and a rosparam that gives
-# mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
+# the board's services as up to 1.5, mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
 # state/xbot-fail), and its sounds de and en
 SOUNDS=/opt/open_mower_ros/src/open_mower/params
 img() {
@@ -173,6 +173,10 @@ img() {
   mkdir -p "$dir"
   if [ "$1" = om ]; then
     printf '#!/bin/sh\nexec sh "$@"\n' > "$dir/bash"
+    mkdir -p "$dir/services"
+    for s in Emergency:2 DiffDrive:1 Mower:2 Imu:1 Power:1 Gps:1 Input:1 Meta:1; do
+      printf '{\n  "type": "%sService",\n  "version": %s\n}\n' "${s%:*}" "${s#*:}" > "$dir/services/$(echo "${s%:*}" | tr '[:upper:]' '[:lower:]')_service.json"
+    done
     : > "$dir/setup.bash"
     printf '#!/bin/sh\nprintf '"'"'"%%s"\\n---\\n'"'"' "$(cat /state/reason-%s 2> /dev/null)"\n' "$2" > "$dir/rostopic"
     printf '#!/bin/sh\n[ "$2" = /mower_logic ] && exec cat /state/mower_logic.yaml\n[ -e /state/xbot-fail ] && exit 1\ncat /state/xbot.yaml 2> /dev/null\nexit 0\n' > "$dir/rosparam"
@@ -197,7 +201,7 @@ EOF
       printf 'COPY --chmod=755 version /www/cgi-bin/version\nCMD ["httpd", "-f", "-p", "8080", "-h", "/www"]\n'
       ;;
     esac
-    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\n' &&
+    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\nCOPY services /opt/open_mower_ros/services/\n' &&
       printf 'RUN mkdir -p %s && touch %s/sounds_de.yaml %s/sounds_en.yaml\n' "$SOUNDS" "$SOUNDS" "$SOUNDS"
   } > "$dir/Dockerfile"
   docker build -q -t "$REG/$P-$1:$2" "$dir" > /dev/null && docker push -q "$REG/$P-$1:$2" > /dev/null
@@ -1684,7 +1688,14 @@ if [ -e /state/os-halt ]; then echo "MOWBITE_OS_HALT the board"; else { echo "$D
 while :; do
   mosquitto_sub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/request | while read -r l; do
     id=$(printf '%s' "$l" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+    # (it hangs: no answer, no state)
+    [ ! -e /state/os-mute ] || continue
     case $l in
+    # (as before api 117: only with seconds)
+    *'"method":"system.hold"'*)
+      mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/error -m "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"seconds\"},\"id\":\"$id\"}"
+      continue
+      ;;
     *'"method":"sound.speaker","params":{"present":false}'*) touch /tmp/own && r='{"board_sounds":"pending"}' ;;
     *'"method":"sound.list"'*) if [ -e /tmp/own ]; then r='{"sounds":[],"board_sounds":"own"}'; else r='{"sounds":[],"board_sounds":"quiet"}'; fi ;;
     *) r='{"api":87,"name":"mowbite-os","platform":"yardforce_nx60i","version":"3ee9514"}' ;;
@@ -1695,7 +1706,7 @@ while :; do
 done &
 while :; do
   if [ -e /state/os-out ]; then s='"MOWING","is_charging":0'; else s='"IDLE","is_charging":1'; fi
-  mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t robot_state/json -m "{\"current_state\":$s,\"emergency_reason\":0}"
+  [ -e /state/os-mute ] || mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t robot_state/json -m "{\"current_state\":$s,\"emergency_reason\":0}"
   sleep 1
 done
 EOF
@@ -1793,6 +1804,13 @@ sed -i '/^    gps:$/a\      datum_lat: 52.1\n      datum_long: 9.7\n      datum_
 look_os "endswith(' keep import')" && [ "$(said os_switch)" = yes ] &&
   ok "offered next to OpenMower's image, to import its data" || bad "the offer: $(val "s.get('os_switch')")"
 
+# (a firmware with services the OS doesn't know)
+fw_json=/opt/open_mower_ros/services/mower_service.json
+docker exec "$P-om" sed -i 's/"version": 2/"version": 3/' "$fw_json"
+look_os "startswith('no firmware')" && ok "not offered with a firmware it doesn't work with" || bad "a newer firmware: $(val "s.get('os_switch')")"
+docker exec "$P-om" sed -i 's/"version": 3/"version": 2/' "$fw_json"
+look_os "endswith(' keep import')" || bad "the offer after it: $(val "s.get('os_switch')")"
+
 # (the battery under 50 %: nothing stopped)
 echo '{"current_state":"IDLE","is_charging":true,"battery_percentage":0.3}' > "$WORK/state/robot_state.json"
 sleep 2
@@ -1839,6 +1857,19 @@ post switch=openmower > /dev/null
 until_true "s.get('os', '').startswith('error not_docked')" 120 && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "not back while the mower isn't idle in the dock" || bad "back out of the dock: $(val "s.get('os')")"
 rm -f "$WORK/state/os-out"
+hold_os() { docker exec "$P-osmqtt" mosquitto_pub -h 127.0.0.1 -p "$MQTT" -t mowbite/hold -r "$@"; }
+hold_os -m "{\"until\": $(($(date +%s) + 900))}"
+sleep 2
+post switch=openmower > /dev/null
+until_true "s.get('os', '').startswith('error held ')" 120 && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
+  ok "not back while it's held, also without an answer to system.hold" || bad "back though it's held: $(val "s.get('os')")"
+hold_os -n
+: > "$WORK/state/os-mute"
+[ "$(post switch=anyway)" != ok ] || bad "back anyway taken without a reason"
+post switch=openmower > /dev/null
+until_true "s.get('os', '') == 'error silent'" 180 && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
+  ok "an OS that doesn't answer: said, it stays until a second tap" || bad "an OS that doesn't answer: $(val "s.get('os')")"
+rm -f "$WORK/state/os-mute"
 sleep 2
 post switch=openmower > /dev/null
 until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 300 && runs_on "$P-om" "$om_ran" &&

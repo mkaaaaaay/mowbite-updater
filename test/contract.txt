@@ -92,7 +92,7 @@ form status os_ran <container>:<its restart policy>:running|stopped ...
 form status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 form status os_safety check_failed
 form status os_sounds quiet
-form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
+form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|firmware|model|room <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
 form status sound error <unix s> hold|not_docked|not_running|paused|automatic|params

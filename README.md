@@ -197,9 +197,13 @@ without a crash.
   kept apart too, and a calibration's "Back" isn't taken once the mode was changed after it.
 - **MowBite OS instead of OpenMower** (in progress, no release for an OpenMower mower yet): its card offers the switch
   once MowBite OS has a stable release for your mower and you picked your mower's model in MowBite (only the models
-  that fit it). The release comes from MowBite's signed list of releases, its image by its digest. With the mower idle
-  in its dock it keeps OpenMower's data, stops its containers, starts MowBite OS and waits until it runs, else
-  OpenMower comes back as it was. The way back goes the same way and takes the OS's map along.
+  that fit it) and it works with the firmware on your mower's board. The release comes from MowBite's signed list of
+  releases, its image by its digest. With the mower idle in its dock it keeps OpenMower's data, stops its containers,
+  starts MowBite OS and waits until it runs, else OpenMower comes back as it was. Its card says when the OS couldn't
+  take over the map or some of the settings. The way back goes the same way and takes the OS's map along, except when
+  that one has another reference point, no areas, or an area that isn't to be mowed and your OpenMower (before 1.5.0)
+  would mow it: OpenMower keeps its own map then. Its schedule from before the switch is on again. When MowBite OS
+  doesn't answer at all, the way back asks once more, with OpenMower's map from before.
 - **Room for the one that doesn't run:** "Make room" also offers the image of the one that doesn't run right now, only
   while nothing of the switch goes on, and deletes it only with the mower idle in its dock. MowBite OS's image goes
   with its containers (its stack's files and data stay), the next switch downloads it again. OpenMower's image goes
@@ -265,7 +269,8 @@ network.
 - `POST ?nokeep=openmower`: OpenMower without a copy of the version that runs, only while `status.openmower_nokeep`
   offers it (`yes ...`)
 - `POST ?switch=os`: MowBite OS in OpenMower's place, only while `status.os_switch` offers it (`yes`). `?switch=openmower`:
-  back to OpenMower, while it runs MowBite OS. It takes the newest stable release of the OS (`status.os_release`), the
+  back to OpenMower, while it runs MowBite OS (`?switch=anyway`: with an emergency stop that can't be reset there, or
+  after `status.os` said `error silent`). It takes the newest stable release of the OS (`status.os_release`), the
   line `os os-<commit>` in `?conf` keeps to one, `os none`: off. The models of it that fit the mower are in
   `status.os_models`, the one picked goes in with `os_model <key>`. `GET ?models`: their names, texts and pictures as
   the release has them, `?models=<key>` the picture

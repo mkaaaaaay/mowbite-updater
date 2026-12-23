@@ -187,6 +187,36 @@ const STATUS = JSON.stringify({
     const r = run("result({id: 'openmower', kind: 'openmower'})");
     if (!r || r.level !== 'warn' || !r.text.includes(want)) bad('openmower ' + why + ': ' + JSON.stringify(r));
   }
+  // on MowBite OS: what it couldn't take over, before each way back that OpenMower's schedule is on again, back anyway
+  // only with an emergency that stood long enough or an OS that doesn't answer
+  const since = Math.floor(Date.now() / 1000) - 700;
+  room.status.openmower = '';
+  room.status.os_switch = 'on ' + since;
+  room.status.os_ran = 'om:no:running';
+  for (const [os, more, want, anyway] of [
+    ['switched 1 import', {}, [], false],
+    ['switched 1 import nomap', {}, ["couldn't take over OpenMower's map"], false],
+    ['switched 1 import part', {}, ['not all of its settings'], false],
+    ['error silent', {}, ["doesn't answer", 'with its blade off', 'its map from before'], true],
+    ['error emergency ' + since, {os_emergency: since + ' 600'}, ["couldn't be reset for 11 min"], true],
+    ['error stop', {switch_os: 'openmower stop map'}, ["couldn't be stopped"], false],
+  ]) {
+    answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, os, os_at: String(since), ...more}})};
+    await run('load()');
+    const p = run('osPart()');
+    text = p ? p.textContent : 'nothing';
+    for (const w of [...want, 'its schedule from before the switch']) if (!text.includes(w)) bad('on MowBite OS (' + os + '), not said: ' + w + ': ' + text);
+    if (!find(p, 'switch:openmower')) bad('on MowBite OS (' + os + '): no way back');
+    if (!!find(p, 'switch:anyway') !== anyway) bad('on MowBite OS (' + os + '): back anyway ' + !anyway);
+    if (os === 'switched 1 import' && text.includes('it took over')) bad('on MowBite OS: said twice: ' + text);
+  }
+  // back on OpenMower with its own map: why
+  for (const [why, want] of [['datum', 'reference point'], ['empty', 'has no areas'], ['unsafe', 'area mowed'], ['silent', 'its own map']]) {
+    answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, os: 'back 1 old ' + why, os_switch: 'no firmware', os_ran: ''}})};
+    await run('load()');
+    const r = run('osResult()');
+    if (!r || !r.text.includes(want)) bad('back on OpenMower (' + why + '): ' + JSON.stringify(r));
+  }
   process.exit(fails ? 1 : 0);
 })().catch((e) => {
   console.log('page.js: ' + (e && e.stack ? e.stack : e));

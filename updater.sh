@@ -2386,6 +2386,10 @@ OS_RETRY=30
 # image says its own with
 OM_FW_MAJOR=1
 OS_FW_LABEL=mowbite.xcore.firmware.major
+# the board's services the OS needs, with each version it takes ("<service>:<version>[,<version>] ..."): the label its
+# image says them with, and the ones of an image without it (as OpenMower has them up to 1.5)
+OS_SERVICES_LABEL=mowbite.xcore.services
+OS_SERVICES="EmergencyService:2 DiffDriveService:1 MowerService:2 ImuService:1 PowerService:1 GpsService:1 InputService:1 MetaService:1"
 
 # the OS's releases: each one's files at releases/download/<its name>/ there
 OS_RELEASES=${MOWBITE_OS_RELEASES:-https://github.com/mkaaaaaay/mowbite-releases}
@@ -2545,19 +2549,36 @@ os_dir() { echo "$(stacks_root)/$OS_STACK"; }
 os_charged() {
   awk -v v="$(mqtt robot_state/json | sed -n 's/.*"battery_percentage": *\([0-9.]*\).*/\1/p')" -v m="$OS_BATTERY" 'BEGIN {exit !(v != "" && v * 100 >= m)}'
 }
-# the firmware major the OS's image $1 expects, from its label here or in its registry
-os_fw_major() {
-  if id_of "$1" > /dev/null; then
-    docker image inspect -f '{{json .Config.Labels}}' "$1" 2> /dev/null
-  else
-    there_json "$1" Config.Labels
-  fi | tr -d ' \n' | awk -v k="\"$OS_FW_LABEL\":\"" '(i = index($0, k)) {s = substr($0, i + length(k)); sub(/".*/, "", s); print s}' | grep -x '[0-9][0-9]*'
+# the labels of the OS's image $1, here or in its registry, as json
+os_labels() {
+  if id_of "$1" > /dev/null; then docker image inspect -f '{{json .Config.Labels}}' "$1" 2> /dev/null; else there_json "$1" Config.Labels; fi
+}
+# the value of label $1 in the json on stdin
+label_in() { tr -d '\n' | sed -n "s/.*\"$(echo "$1" | sed 's/\./\\./g')\": *\"\([^\"]*\)\".*/\1/p"; }
+# the firmware major the OS's image $1 expects
+os_fw_major() { os_labels "$1" | label_in "$OS_FW_LABEL" | grep -x '[0-9][0-9]*'; }
+# the board's services as OpenMower takes them, "<service>:<version>" a line. it only drives on a firmware with exactly
+# these, so the board has them
+om_services() {
+  # shellcheck disable=SC2016
+  timeout 20 docker exec "$OM" sh -c 'for f in /opt/open_mower_ros/services/*_service.json; do tr -d " \t\r\n" < "$f"; echo; done' 2> /dev/null |
+    sed -n 's/.*"type":"\([A-Za-z0-9]*Service\)".*/\1 &/p' | sed -n 's/^\([^ ]*\) .*"version":\([0-9]*\).*/\1:\2/p'
+}
+# the board has each service the OS's image $1 needs, in a version it takes
+os_services_fit() {
+  local need have s v
+  need=$(os_labels "$1" | label_in "$OS_SERVICES_LABEL")
+  have=$(om_services)
+  for s in ${need:-$OS_SERVICES}; do
+    v=$(printf '%s\n' "$have" | sed -n "s/^${s%%:*}://p" | head -n1)
+    case ",${s#*:}," in *",${v:--},"*) ;; *) return 1 ;; esac
+  done
 }
 # the board's firmware fits the OS: OpenMower runs on it (no FIRMWARE_INCOMPATIBLE, so it's OM_FW_MAJOR) and the OS's
-# image expects that one
+# image expects that one and takes its services
 os_fw_fits() {
   fw_blocked
-  [ $? -eq 1 ] && [ "$(os_fw_major "$(os_ref)")" = "$OM_FW_MAJOR" ]
+  [ $? -eq 1 ] && [ "$(os_fw_major "$(os_ref)")" = "$OM_FW_MAJOR" ] && os_services_fit "$(os_ref)"
 }
 # on its way or on the OS: OpenMower's containers stopped or about to be
 os_busy() { [ -n "$(get switch_os)$(get os_ran)" ]; }
@@ -2684,7 +2705,7 @@ os_spare() {
 }
 
 # form: status os_switch yes <MB downloaded> keep|drop import|kept
-# form: status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
+# form: status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|firmware|model|room <MB needed> <MB there>
 # form: status os_switch on <since, unix s>
 # form: status os_deletes <the images deleted with OpenMower with drop, a tag or a short id each>
 # whether MowBite OS can take OpenMower's place, for its card. keep: next to OpenMower's image, drop: that and what's
@@ -2733,6 +2754,7 @@ os_look() {
     mb=$(layers_mb "$STATE/os.layers")
     os_need=$(pull_mb "$STATE/os.layers")
   fi
+  os_services_fit "$ref" || { status os_switch no firmware; return 1; }
   have=$(room_mb)
   if [ "$os_need" -le "$have" ]; then
     os_way=keep

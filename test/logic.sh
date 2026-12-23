@@ -2035,7 +2035,7 @@ os_fresh() {
   rm -rf /fake/c/pl /fake/c/omq /fake/c/mowbite-os /fake/c/mowbite-mosquitto /stacks/* /fake/os_* /fake/up_fail /fake/pull_fail \
     /fake/reg_gone /fake/reg_down /fake/no_info /fake/foreign /fake/stop_fail /fake/om_nostart /fake/state /fake/sizes /fake/export \
     /fake/external /fake/nostart* /fake/build_fail /fake/gh_down /fake/no_ids /fake/rm_fail_* /fake/no_list /fake/fw_blocked \
-    /fake/drain /fake/fw_late
+    /fake/drain /fake/fw_late /fake/no_fit
   printf '%s\nr/os:t1 sha256:os -\n' "$OS_REFS" > /fake/refs
   printf 'sha256:om l1 l2 l3\nsha256:pl l1 l2 l3 p1\nsha256:mq q1\nsha256:mq2 q2\nsha256:mb m1\nsha256:os o1\n' > /fake/layers
   box_at pl sha256:pl r/pl:edge
@@ -2088,8 +2088,52 @@ fw_json='{"a":"b","mowbite.xcore.firmware.major":"1","z":"2"}'
   done
   exit "$fails"
 ) || fails=$?
+# the board's services: as OpenMower has them in its image, against the ones the OS's image names or, without a label,
+# the ones up to OpenMower 1.5
+(
+  json() { printf '{"inputs": [{"id": 0, "name": "x", "type": "%s"}],\n "type": "%s",\n "version": %s}\n' "$1" "$2" "$3"; }
+  # shellcheck disable=SC2032
+  timeout() {
+    shift
+    "$@"
+  }
+  mkdir -p /opt/open_mower_ros/services
+  # (OpenMower's image with the versions $board of its drive, mower and meta services)
+  om() {
+    [ -n "$board" ] || return 1
+    # shellcheck disable=SC2086
+    set -- $board
+    json 'double[6]' DiffDriveService "$1" > /opt/open_mower_ros/services/diff_drive_service.json
+    json float MowerService "$2" > /opt/open_mower_ros/services/mower_service.json
+    json float MetaService "$3" > /opt/open_mower_ros/services/meta_service.json
+    for s in Emergency:2 Imu:1 Power:1 Gps:1 Input:1 Sound:2; do json blob "${s%:*}Service" "${s#*:}" > "/opt/open_mower_ros/services/${s%:*}_service.json"; done
+  }
+  # shellcheck disable=SC2032
+  docker() { case $1 in exec) om && shift 2 && "$@" ;; *) echo "$labels" ;; esac; }
+  id_of() { :; }
+  l() { printf '{"a": "b", "mowbite.xcore.services": "%s", "z": "1"}' "$1"; }
+  none='{"mowbite.xcore.firmware.major":"1"}'
+  fits() {
+    board=$2 labels=$3
+    if os_services_fit x; then r=yes; else r=no; fi
+    [ $r = "$1" ] || bad "os: the board's services $2 with $3: $r"
+  }
+  fits yes "1 2 1" "$none"
+  fits no "2 3 2" "$none"
+  fits no "2 3 1" "$none"
+  fits no "1 2 2" "$none"
+  fits yes "2 3 2" "$(l 'DiffDriveService:1,2 MowerService:2,3 MetaService:1,2')"
+  fits yes "1 2 1" "$(l 'DiffDriveService:1,2 MowerService:2,3 MetaService:1,2')"
+  fits no "3 3 2" "$(l 'DiffDriveService:1,2 MowerService:2,3 MetaService:1,2')"
+  fits no "1 2 1" "$(l 'DiffDriveService:12 MowerService:2')"
+  fits no "1 2 1" "$(l 'DiffDriveService:1 NewService:1')"
+  fits no "" "$none"
+  rm -rf /opt/open_mower_ros
+  exit "$fails"
+) || fails=$?
 stacks_root() { echo /stacks; }
 find_parts() { :; }
+os_services_fit() { [ ! -e /fake/no_fit ]; }
 fw_blocked() { if [ -e /fake/fw_blocked ]; then return 0; fi; return 1; }
 os_fw_major() { cat /fake/os_fw; }
 free_mb() { cat /fake/free; }
@@ -2324,7 +2368,7 @@ os_look
 echo r/om@sha256:dom > /fake/reg_gone
 os_look
 [ "$(get os_switch)" = "no prev" ] || bad "os: OpenMower deleted though its registry hasn't it: $(get os_switch)"
-for w in datum data registry image import writable files openmower pending sound stack; do
+for w in datum data registry image import writable files openmower pending sound stack firmware; do
   os_fresh
   case $w in
   datum) echo 'll/services/gps/datum_long 9.2' > /fake/datum ;;
@@ -2338,6 +2382,7 @@ for w in datum data registry image import writable files openmower pending sound
   pending) status pending_mowbite x ;;
   sound) status sound_pending 1000 volume 30 ;;
   stack) mkdir /stacks/mowbite-os ;;
+  firmware) : > /fake/no_fit ;;
   esac
   os_look
   case $w in writable) w=import ;; sound) w=pending ;; esac

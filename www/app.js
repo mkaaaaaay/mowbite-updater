@@ -1463,6 +1463,7 @@ const OS_NOT = {
   pending: 'something else has to be finished first (an update, data put back, a calibration or sound settings)',
   stack: "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone",
   prev: "there's no room for both, and OpenMower's version couldn't be downloaded again for the way back",
+  firmware: "the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked",
   model: "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite",
 };
 // why MowBite OS was given up and OpenMower runs again (os "rolled_back <why>")
@@ -1499,7 +1500,7 @@ const OS_ERRORS = {
 const OS_GIVEN_UP = {
   hold: "MowBite's schedule couldn't be held",
   not_docked: "the mower wasn't ready in the dock",
-  firmware: "the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked",
+  firmware: OS_NOT.firmware,
   stop: "something couldn't be stopped",
   broker: "something else still answers on the mower's MQTT port",
   registry: "OpenMower's version can't be downloaded right now, it would be needed for the way back",
