@@ -2158,6 +2158,7 @@ os_rpc() {
     if [ -e "/fake/os_$1.late" ]; then rm "/fake/os_$1.late"; else cat "/fake/os_$1" 2> /dev/null; fi
     ;;
   sound.list) cat /fake/os_sound 2> /dev/null ;;
+  count.get) echo "rpc $1" >> /fake/calls && cat /fake/os_count 2> /dev/null ;;
   sound.speaker)
     echo "rpc $1 $2" >> /fake/calls
     echo '{"jsonrpc":"2.0","result":{"board_sounds":"pending"},"id":"x"}'
@@ -2416,6 +2417,21 @@ status os_stack mbt-os
 os_files r/os:t1@sha256:d0 /tmp/os.env "53.1 9.2 0 /vol/ros /vol/params nx60i openmower-v2"
 [ "$(sort /tmp/os.env/.env | tr '\n' ' ')" = "EXTRA=1 MOWBITE_DATA_DIR=/d/mine MOWBITE_DATUM_HEIGHT=0 MOWBITE_DATUM_LAT=53.1 MOWBITE_DATUM_LONG=9.2 MOWBITE_IMPORT_PARAMS=/vol/params MOWBITE_IMPORT_ROS=/vol/ros MOWBITE_JOURNAL_DIR=/d/j2 MOWBITE_MODEL=openmower-v2 MOWBITE_OS_CHANNEL=preview MOWBITE_OS_TAG=t1@sha256:d0 MOWBITE_PLATFORM=nx60i TZ=Europe/Paris " ] ||
   bad "os: the .env from before not kept as it should: $(sort /tmp/os.env/.env | tr '\n' ' ')"
+# the owner's count 0 in it with the time, once and not the one from before. without it none, also not from before
+cp "$CONF" /tmp/conf.was
+echo 'MOWBITE_COUNT_OFF=5' >> /stacks/mowbite-os/.env
+for w in 0 1 ''; do
+  { cat /tmp/conf.was && [ -z "$w" ] || echo "count $w"; } > "$CONF"
+  t=$(cat /fake/now)
+  os_files r/os:t1@sha256:d0 /tmp/os.env "53.1 9.2 0 /vol/ros /vol/params nx60i openmower-v2"
+  v=$(grep '^MOWBITE_COUNT_OFF=' /tmp/os.env/.env)
+  if [ "$w" = 0 ]; then
+    [ "${v#*=}" -gt "$t" ] && [ "${v#*=}" -le "$(cat /fake/now)" ] || bad "os: count 0 not passed on with its time: $v ($t)"
+  else
+    [ -z "$v" ] || bad "os: passed on as not counted with count '$w': $v"
+  fi
+done
+cp /tmp/conf.was "$CONF"
 (
   os_kept() { [ "$1" = /d/mine ]; }
   os_look
@@ -3019,6 +3035,35 @@ status os error silent
 cgi switch=anyway
 grep -qx 'switch anyway' "$REQ" 2> /dev/null || bad "cgi: back from an OS without an answer not taken"
 rm -f "$REQ"
+# the count off on the OS: off here too once it's really going back, the other settings as they are. on there, without
+# an answer or an os before it knew that: as it was, never on by itself
+cp "$CONF" /tmp/conf.was
+for w in off off_failed off_busy on on_off none old; do
+  os_again
+  exports
+  echo 1 > /fake/mower
+  { cat /tmp/conf.was; echo "at 04:00"; } > "$CONF"
+  [ $w != on_off ] || echo "count 0" >> "$CONF"
+  case $w in
+  off*) r '{"enabled":false}' > /fake/os_count ;;
+  on*) r '{"enabled":true}' > /fake/os_count ;;
+  none) rm -f /fake/os_count ;;
+  old) echo '{"jsonrpc":"2.0","error":{"code":-32601,"message":"x"},"id":"x"}' > /fake/os_count ;;
+  esac
+  [ $w != off_failed ] || echo 1 > /fake/export
+  [ $w != off_busy ] || echo 2 > /fake/export
+  echo x > "$STATE/count_id"
+  : > /fake/calls
+  alone os os_switch openmower
+  want=1
+  case $w in off | off_failed | on_off) want=0 ;; esac
+  [ "$(conf count 1)" = $want ] && [ "$(conf at '')" = 04:00 ] && [ "$(conf os_model '')" = "$(sed -n 's/^os_model //p' /tmp/conf.was)" ] ||
+    bad "os: the count after the way back ($w): $(tr '\n' '|' < "$CONF")"
+  [ "$(first '^rpc count.get')" -lt "$(first '^exec')" ] || bad "os: the count asked after the export ($w)"
+  case $w in off | off_failed) [ ! -e "$STATE/count_id" ] || bad "os: not counted, but its id kept ($w)" ;; esac
+done
+cp /tmp/conf.was "$CONF"
+rm -f /fake/os_count "$STATE/count_id"
 # OpenMower that doesn't come back: noted, a tap goes on
 cp -p /fake/on_os /st/status
 for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
@@ -3440,6 +3485,19 @@ counted() {
 }
 echo nx60i > /fake/os_model
 status updater_release v1.5.2
+# a new one waits first: MowBite's container may still turn it off
+rm -f "$STATE/count_from"
+counted
+[ ! -e /fake/count ] && [ ! -e "$STATE/count_id" ] && [ ! -e "$STATE/count_day" ] && [ -s "$STATE/count_from" ] || bad "count: a new updater sent right away"
+# (one counted before doesn't)
+echo 0123456789abcdef0123456789abcdef > "$STATE/count_id"
+counted
+grep -qF 0123456789abcdef0123456789abcdef /fake/count || bad "count: one counted before waits"
+rm -f "$STATE/count_id" "$STATE/count_day" /fake/count
+echo $(($(now) - 1400)) > "$STATE/count_from"
+counted
+[ ! -e /fake/count ] || bad "count: sent before its time"
+echo $(($(now) - 1500)) > "$STATE/count_from"
 counted
 counted
 id=$(cat "$STATE/count_id")
@@ -3469,11 +3527,11 @@ tail -n1 /fake/count | grep -qF '"platform":"unknown","version":"unknown","chann
 rm "$STATE/count_day"
 : > /fake/os_host
 counted
-[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent from a MowBite OS host"
+[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] && [ "$(get count)" = os ] || bad "count: sent from a MowBite OS host, or not said: $(get count)"
 rm -f /fake/os_host
 : > /fake/os_busy
 counted
-[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] || bad "count: sent while the switch to MowBite OS is on its way"
+[ "$(grep -c . /fake/count)" = 3 ] && [ ! -e "$STATE/count_day" ] && [ -z "$(get count)" ] || bad "count: sent while the switch to MowBite OS is on its way"
 rm -f /fake/os_busy
 ! grep -rqF "$id" "$STATE/log" "$STATE/status" 2> /dev/null || bad "count: its id in the log or the status"
 # the owner's count 0: nothing sent, its id deleted

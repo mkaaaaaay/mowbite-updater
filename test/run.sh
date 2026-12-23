@@ -1684,8 +1684,8 @@ EOF
 docker compose -f "$STACKS/om/compose.yaml" up -d --no-deps mosquitto pub > /dev/null 2>&1 || bad "OpenMower's broker doesn't come up in its stack"
 # the OS: healthy (MOWBITE_OS_HALT in its health's log and its own with state/os-halt: the next start in the same
 # container keeps that log), its robot_state, system.info and the board's sounds (given back with sound.speaker) on its own
-# broker, what it was given to import in its data_dir, its map exported (state/os-export: busy or fail). its stack's
-# broker from the registry only
+# broker, its count off with state/os-uncounted, what it was given to import in its data_dir, its map exported
+# (state/os-export: busy or fail). its stack's broker from the registry only
 dir=$WORK/img/os
 mkdir -p "$dir"
 cat > "$dir/os.sh" << 'EOF'
@@ -1703,6 +1703,7 @@ while :; do
       mosquitto_pub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/error -m "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"seconds\"},\"id\":\"$id\"}"
       continue
       ;;
+    *'"method":"count.get"'*) if [ -e /state/os-uncounted ]; then r='{"enabled":false}'; else r='{"enabled":true}'; fi ;;
     *'"method":"sound.speaker","params":{"present":false}'*) touch /tmp/own && r='{"board_sounds":"pending"}' ;;
     *'"method":"sound.list"'*) if [ -e /tmp/own ]; then r='{"sounds":[],"board_sounds":"own"}'; else r='{"sounds":[],"board_sounds":"quiet"}'; fi ;;
     *) r='{"api":87,"name":"mowbite-os","platform":"yardforce_nx60i","version":"3ee9514"}' ;;
@@ -1905,9 +1906,17 @@ free_spare os 120 &&
   bad "the OS deleted: $(val "s.get('freed')"), $(os_boxes)"
 look_os "endswith(' keep kept')" && [ "$(val "s.get('os_switch', '').split(' ')[1]")" != 0 ] &&
   ok "offered again, to download it" || bad "the offer without its image: $(val "s.get('os_switch')")"
+# (there not counted: the OS is told. back from an OS that doesn't count: not counted here either)
+! grep -q '^MOWBITE_COUNT_OFF=' "$STACKS/mowbite-os/.env" || bad "counted, but the OS told not to"
+post conf "count 0" > /dev/null
+t0=$(date +%s)
 post switch=os > /dev/null
 until_true "s.get('os', '').startswith('switched') and s.get('os_switch', '').startswith('on ')" 300 ||
   bad "the switch once more: $(val "s.get('os')"), $(val "s.get('os_switch')")"
+v=$(sed -n 's/^MOWBITE_COUNT_OFF=//p' "$STACKS/mowbite-os/.env")
+[ "${v:-0}" -ge "$t0" ] && ok "not counted: the OS told so" || bad "the OS not told that it isn't counted: $v"
+post conf "count 1" > /dev/null
+: > "$WORK/state/os-uncounted"
 look_spare openmower && ok "on the OS: OpenMower's image offered to make room" || bad "OpenMower's image not offered: $(val "d.get('room')")"
 free_spare openmower 300 &&
   ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
@@ -1923,7 +1932,15 @@ grep -q '"id":"os"' "$WORK/ros/map.json" && [ "$(perm "$WORK/ros/map.json")" = "
   ok "its map.json from the OS, owner and rights as they were" || bad "its map.json: $(cat "$WORK/ros/map.json") $(perm "$WORK/ros/map.json")"
 [ -z "$(val "s.get('os_sounds', '')")" ] && ok "the board's own sounds given back by the OS first" || bad "the board's sounds: $(val "s.get('os_sounds')")"
 
-# (counted once a day with its id kept, which shows nowhere else, and the version MowBite says)
+[ "$(val "c.get('count')")" = 0 ] && ok "not counted on the OS: not here either" || bad "counted though it wasn't on the OS"
+rm -f "$WORK/state/os-uncounted"
+# (counted once a day with its id kept, which shows nowhere else, and the version MowBite says. on again, its first wait
+# over)
+post conf "count 1" > /dev/null
+docker exec "$P-updater" sh -c "echo 1 > '$STATE/count_from'"
+t=$(date +%s)
+post check > /dev/null
+until_true "int(s.get('checked', 0)) >= $t and not s.get('looking')" 120 || bad "no look to count at"
 cid=$(docker exec "$P-updater" cat "$STATE/count_id" 2> /dev/null)
 n=$(grep -c . "$WORK/feed/count" 2> /dev/null)
 [ ${#cid} = 32 ] && [ "${n:-0}" -ge 1 ] && [ "${n:-0}" -le 2 ] &&

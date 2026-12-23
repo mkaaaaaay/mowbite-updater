@@ -2625,7 +2625,7 @@ os_files() {
   set -- "${img#"$OS_REPO":}" $3
   # (what was changed by hand in the stack's .env from before stays: a line that differs from the env.example it came
   # from, not one of the updater's own)
-  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS|MOWBITE_PLATFORM|MOWBITE_MODEL|MOWBITE_OS_CHANNEL)=' '
+  { awk -v old="$(os_dir)/.env" -v was="$(os_dir)/env.example" -v own='^(MOWBITE_OS_TAG|MOWBITE_DATUM_LAT|MOWBITE_DATUM_LONG|MOWBITE_DATUM_HEIGHT|MOWBITE_IMPORT_ROS|MOWBITE_IMPORT_PARAMS|MOWBITE_PLATFORM|MOWBITE_MODEL|MOWBITE_OS_CHANNEL|MOWBITE_COUNT_OFF)=' '
       function key(l) { sub(/=.*/, "", l); return l }
       BEGIN {
         while ((getline l < was) > 0) { sub(/\r$/, "", l); ex[l] = 1 }
@@ -2636,6 +2636,8 @@ os_files() {
       /^[A-Za-z_][A-Za-z0-9_]*=/ && (key($0) in set) { print set[key($0)]; delete set[key($0)]; next }
       { print }
       END { for (k in set) print set[k] }' "$dir/env.example"
+    # (the owner's count 0 goes along: the OS turns its own count off once for each new time)
+    count_on || printf 'MOWBITE_COUNT_OFF=%s\n' "$(now)"
     printf 'MOWBITE_OS_TAG=%s\nMOWBITE_DATUM_LAT=%s\nMOWBITE_DATUM_LONG=%s\nMOWBITE_DATUM_HEIGHT=%s\nMOWBITE_IMPORT_ROS=%s\nMOWBITE_IMPORT_PARAMS=%s\nMOWBITE_PLATFORM=%s\nMOWBITE_MODEL=%s\nMOWBITE_OS_CHANNEL=%s\n' "$@" "$(os_channel)"
   } > "$dir/.env" || return 1
   out=$(os_compose $T_REGISTRY "$dir" config 2> /dev/null) || return 1
@@ -3461,15 +3463,16 @@ os_sounds() {
 os_board_sounds() { os_rpc sound.list | grep -o '"board_sounds":[^,}]*' | head -n1 | sed 's/^[^:]*://; s/"//g'; }
 # the OS's map for OpenMower: exported into the stack's export folder (map.json, report.json with what OpenMower can't
 # take: lost), map then. 2 from it (the mower isn't idle): nothing changed. else (the OS doesn't run, its export fails)
-# OpenMower's data as before the way there, old
+# OpenMower's data as before the way there, old. its count off: the updater's too, never on again by itself
 os_export() {
-  local dir c rc how=old
+  local dir c rc count how=old
   progress os export
   dir=$(os_dir)/export
   rm -f "$dir/map.json" "$dir/report.json"
   c=$(os_box os)
   if [ -n "$c" ] && running "$c"; then
     os_sounds
+    count=$(os_rpc count.get)
     timeout 60 docker exec "$c" mowbite-migrate export /export >> "$LOG" 2>&1
     rc=$?
     case $rc in
@@ -3501,6 +3504,13 @@ os_export() {
         return 1
       fi
       log "os: its export failed ($rc), OpenMower keeps its map from before"
+      ;;
+    esac
+    case $count in
+    *'"enabled":false'*)
+      if count_on; then
+        if count_off; then log "os: the count is off on MowBite OS, the updater's now too"; else log "os: the updater's count can't be turned off"; fi
+      fi
       ;;
     esac
   else
@@ -4567,14 +4577,23 @@ check_self() {
 # random id made and kept here (never from the hardware, never logged or in its status), "openmower", the model picked
 # or OpenMower's HARDWARE_PLATFORM, the updater's version and channel, MowBite's version when it's a part here. nothing
 # else, in the background, no second try.
-# MowBite OS counts itself: nothing while it runs or the switch is on its way
+# MowBite OS counts itself: nothing while it runs or the switch is on its way. a new one waits COUNT_AFTER s: MowBite's
+# container looks every 10 minutes and turns it off when the owner had turned that one off
+# form: status count os
 COUNT_URL=${UPDATER_COUNT_URL:-https://count.mowbite.com/v1/report}
+COUNT_AFTER=1500
 count() {
   local day id m v a="" c=release
+  # (for its page: its switch does nothing there)
+  if os_host; then status count os; else status count; fi
   count_on || { uncount; return 0; }
   day=$(date +%F)
-  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy && ! os_host || return 0
+  [ "$(cat "$STATE/count_day" 2> /dev/null)" != "$day" ] && ! os_busy && [ -z "$(get count)" ] || return 0
   id=$(cat "$STATE/count_id" 2> /dev/null)
+  if [ -z "$id" ]; then
+    [ -s "$STATE/count_from" ] || now > "$STATE/count_from"
+    [ $(($(now) - $(cat "$STATE/count_from"))) -ge $COUNT_AFTER ] || return 0
+  fi
   if ! valid "$id" '[0-9a-f]{32}'; then
     id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
     valid "$id" '[0-9a-f]{32}' && echo "$id" > "$STATE/count_id" || return 0

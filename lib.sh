@@ -251,6 +251,18 @@ auto() { [ "$(conf "$1_auto" 0)" = 1 ]; }
 # whether the mower is counted, and what goes when it isn't
 count_on() { [ "$(conf count 1)" = 1 ]; }
 uncount() { rm -f "$STATE/count_id" "$STATE/count_day"; }
+# count 0 into the settings, the others as they are, under the same lock as a change on the page
+count_off() (
+  exec 9> "$STATE/conf.lock"
+  timeout 5 flock 9 || exit 1
+  tmp=$(mktemp "$CONF.XXXXXX") || exit 1
+  if { [ ! -f "$CONF" ] || sed '/^count /d' "$CONF"; } > "$tmp" && echo "count 0" >> "$tmp" && mv "$tmp" "$CONF"; then
+    uncount
+  else
+    rm -f "$tmp"
+    exit 1
+  fi
+)
 # the number of a new data copy or rollback tag: after the newest there ($1), also when the clock went back
 stamp() {
   local t

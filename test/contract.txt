@@ -70,6 +70,7 @@ form status <part> updated <unix s> <a release's tag or the commit>, of a build
 form status <part>_available yes|no|failed|unknown <its release's tag or its branch>, of a build
 form status <part>_release <its tag, v0.2.0>, none for its branch
 form status <part>_stable yes|no, also of the planner's build
+form status count os
 form status freed img:<id> refused <unix> gone|not_docked|registry|github|keep
 form status freed img:<id>|all|cache done <unix> <MB free before> <after>
 form status mode refused <unix s> stopped|os_host|no_params|missing_mower_logic|not_a_block_mower_logic (else another why of calib.sh, _ for its spaces)
@@ -170,6 +171,7 @@ status candidates
 status changed_<part>
 status checked
 status clock
+status count
 status data_put
 status disk_free
 status embed
