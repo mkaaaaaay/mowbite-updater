@@ -165,7 +165,7 @@ cleanup() {
 # (ends at once), nostart (can't be started), bare (stays, nothing for a planner), mowbite (says its version $4), raise
 # and touch (MowBite that changes a file in /data and doesn't answer, raise its schema too).
 # OpenMower's with a rostopic that gives its emergency's reason from the file state/reason-<tag> and a rosparam that gives
-# the board's services as up to 1.5, mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
+# the board's services as up to 1.5, what loads its map with the word mowable, mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
 # state/xbot-fail), and its sounds de and en
 SOUNDS=/opt/open_mower_ros/src/open_mower/params
 img() {
@@ -173,7 +173,7 @@ img() {
   mkdir -p "$dir"
   if [ "$1" = om ]; then
     printf '#!/bin/sh\nexec sh "$@"\n' > "$dir/bash"
-    mkdir -p "$dir/services"
+    mkdir -p "$dir/services" "$dir/mower_map" && echo mowable > "$dir/mower_map/mower_map_service"
     for s in Emergency:2 DiffDrive:1 Mower:2 Imu:1 Power:1 Gps:1 Input:1 Meta:1; do
       printf '{\n  "type": "%sService",\n  "version": %s\n}\n' "${s%:*}" "${s#*:}" > "$dir/services/$(echo "${s%:*}" | tr '[:upper:]' '[:lower:]')_service.json"
     done
@@ -201,7 +201,7 @@ EOF
       printf 'COPY --chmod=755 version /www/cgi-bin/version\nCMD ["httpd", "-f", "-p", "8080", "-h", "/www"]\n'
       ;;
     esac
-    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\nCOPY services /opt/open_mower_ros/services/\n' &&
+    [ "$1" = om ] && printf 'COPY --chmod=755 bash rostopic rosparam /bin/\nCOPY setup.bash /opt/open_mower_ros/devel/\nCOPY services /opt/open_mower_ros/services/\nCOPY mower_map /opt/open_mower_ros/devel/lib/mower_map/\n' &&
       printf 'RUN mkdir -p %s && touch %s/sounds_de.yaml %s/sounds_en.yaml\n' "$SOUNDS" "$SOUNDS" "$SOUNDS"
   } > "$dir/Dockerfile"
   docker build -q -t "$REG/$P-$1:$2" "$dir" > /dev/null && docker push -q "$REG/$P-$1:$2" > /dev/null
@@ -1716,9 +1716,7 @@ case $(cat /state/os-export 2> /dev/null) in
 busy) exit 2 ;;
 fail) exit 1 ;;
 esac
-areas='"front","os"'
-[ ! -e /state/os-empty ] || areas=
-echo "{\"areas\":[$areas]}" > "$2/map.json" && echo '{"datum":{"datum_lat":52.1,"datum_long":9.7},"lost":[]}' > "$2/report.json"
+echo '{"areas":[{"id":"front","type":"mow"},{"id":"os","type":"mow","mowable":false}]}' > "$2/map.json" && echo '{"datum":{"datum_lat":52.1,"datum_long":9.7},"lost":[]}' > "$2/report.json"
 EOF
 cat > "$dir/nx60i.compose.yaml" << EOF
 name: $P-os
@@ -1869,16 +1867,13 @@ hold_os -n
 post switch=openmower > /dev/null
 until_true "s.get('os', '') == 'error silent'" 180 && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "an OS that doesn't answer: said, it stays until a second tap" || bad "an OS that doesn't answer: $(val "s.get('os')")"
+map=$(cat "$WORK/ros/map.json")
+post switch=anyway > /dev/null
+until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' old silent')" 400 && runs_on "$P-om" "$om_ran" &&
+  [ "$(cat "$WORK/ros/map.json")" = "$map" ] && ok "back from it with OpenMower's own map" || bad "back from an OS that doesn't answer: $(val "s.get('os')")"
 rm -f "$WORK/state/os-mute"
-sleep 2
-post switch=openmower > /dev/null
-until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 300 && runs_on "$P-om" "$om_ran" &&
-  ok "back on OpenMower with the OS's map" || bad "back: $(val "s.get('os')")"
-[ -z "$(val "s.get('os_sounds', '')")" ] && ok "the board's own sounds given back by the OS first" || bad "the board's sounds: $(val "s.get('os_sounds')")"
 [ "$(om_boxes)" = "$was" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os" "$P-osmqtt" | sort -u)" = false ] &&
   ok "OpenMower's containers as they were, the OS stopped" || bad "after the way back: $(os_boxes)"
-[ "$(cat "$WORK/ros/map.json")" = '{"areas":["front","os"]}' ] && [ "$(perm "$WORK/ros/map.json")" = "$map_perm" ] &&
-  ok "its map.json from the OS, owner and rights as they were" || bad "its map.json: $(cat "$WORK/ros/map.json") $(perm "$WORK/ros/map.json")"
 look_os "endswith(' keep kept')" && ok "offered again, with the OS's data from before" ||
   bad "the offer afterwards: $(val "s.get('os_switch')")"
 
@@ -1913,18 +1908,15 @@ free_spare openmower 300 &&
   ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
   [ -n "$(val "s.get('os_drop', '')")" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "OpenMower and the planner deleted, the OS runs on, the way back noted" || bad "OpenMower deleted: $(val "s.get('freed')"), $(os_boxes)"
-# (nothing drawn on the OS: OpenMower's own map stays)
-: > "$WORK/state/os-empty"
-map=$(cat "$WORK/ros/map.json")
 post switch=openmower > /dev/null
-until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' old empty')" 900 && [ "$(cat "$WORK/ros/map.json")" = "$map" ] &&
-  ok "a map without areas not taken from the OS, OpenMower's own kept" || bad "a map without areas: $(val "s.get('os')"), $(cat "$WORK/ros/map.json")"
-rm -f "$WORK/state/os-empty"
-runs_on "$P-om" "$om_ran" &&
+until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 900 && runs_on "$P-om" "$om_ran" &&
   [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] && [ -z "$(val "s.get('os_drop', '')")" ] &&
   ! docker inspect "$P-os" > /dev/null 2>&1 &&
-  ok "back on OpenMower downloaded again, the planner built again, the OS's image deleted" ||
+  ok "back on OpenMower downloaded again with the OS's map, the planner built again, the OS's image deleted" ||
   bad "back after OpenMower deleted: $(val "s.get('os')"), $(os_boxes)"
+grep -q '"id":"os"' "$WORK/ros/map.json" && [ "$(perm "$WORK/ros/map.json")" = "$map_perm" ] &&
+  ok "its map.json from the OS, owner and rights as they were" || bad "its map.json: $(cat "$WORK/ros/map.json") $(perm "$WORK/ros/map.json")"
+[ -z "$(val "s.get('os_sounds', '')")" ] && ok "the board's own sounds given back by the OS first" || bad "the board's sounds: $(val "s.get('os_sounds')")"
 
 # (counted once a day with its id kept, which shows nowhere else, and the version MowBite says)
 cid=$(docker exec "$P-updater" cat "$STATE/count_id" 2> /dev/null)

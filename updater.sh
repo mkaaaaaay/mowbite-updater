@@ -2781,6 +2781,8 @@ os_look() {
 # and drives without it, the way back warns then. gone with an answer without it, kept without an answer
 os_safety() {
   if [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ]; then
+    # (said for the way back, no longer once it answers again)
+    if [ "$(get os)" = "error silent" ]; then case $(mower) in "" | "0 unknown") ;; *) status os ;; esac; fi
     os_emergency_note "$(os_hold "$(os_rpc system.hold)")"
     case $(os_rpc setup.get) in
     *'"why":"CHECK_FAILED"'*) status os_safety check_failed ;;
@@ -2867,6 +2869,39 @@ os_switch() {
   if [ "$1" = os ]; then os_there; else os_back "$1"; fi
   status progress
 }
+# whether the OS, while it runs, may be stopped for the way back ($1 as os_switch has it): the mower idle in the dock and
+# nothing against it. one that says nothing about the mower only with anyway, after a tap that was turned down for it.
+# os_asked: yes, or silent for that one. good for this try alone, nothing of it is noted
+os_ask() {
+  local c
+  c=$(os_box os)
+  if [ -n "$c" ] && running "$c"; then
+    if docked; then
+      os_guard "$1" || { os_stays; return 1; }
+    elif ! os_silent; then
+      log "os: the mower isn't idle in the dock, MowBite OS stays"
+      os_stays
+      outcome os error not_docked
+      return 1
+    elif [ "$1" != anyway ] || [ "$(get os)" != "error silent" ]; then
+      log "os: MowBite OS doesn't answer, it stays"
+      os_stays
+      outcome os error silent
+      return 1
+    else
+      log "os: back though MowBite OS doesn't answer"
+      os_asked=silent
+      return 0
+    fi
+  fi
+  os_asked=yes
+}
+# the way back given up with the OS still running: on it as before, the way back offered again
+os_stays() {
+  status switch_os
+  [ "$(get os_switch | cut -d' ' -f1)" = on ] || status os_switch on "$(now)"
+}
+
 # form: status switch_os os pull|stop|drop|start|wait
 # form: status switch_os os back rolled_back|error <why>
 # form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe|datum|empty|silent]]
@@ -2926,31 +2961,15 @@ os_there() {
 }
 # the way back: on the OS idle in the dock or not running, or on from where it stopped
 os_back() {
-  local c d need have silent=
+  local d need have
+  os_asked=
   case $(get switch_os) in
   "")
     if [ -z "$(get os_ran)" ]; then
       outcome os error offer
       return 1
     fi
-    c=$(os_box os)
-    if [ -n "$c" ] && running "$c"; then
-      if ! docked; then
-        if ! os_silent; then
-          log "os: the mower isn't idle in the dock, MowBite OS stays"
-          outcome os error not_docked
-          return 1
-        elif [ "${1:-}" != anyway ] || [ "$(get os)" != "error silent" ]; then
-          log "os: MowBite OS doesn't answer, it stays"
-          outcome os error silent
-          return 1
-        fi
-        log "os: back though MowBite OS doesn't answer"
-        silent=1
-      elif ! os_guard "${1:-}"; then
-        return 1
-      fi
-    fi
+    os_ask "${1:-}" || return 1
     # (with drop: its version from its registry, with room for it once the OS's image is deleted)
     d=$(get os_drop | cut -d' ' -f1)
     if [ -n "$d" ]; then
@@ -2970,7 +2989,7 @@ os_back() {
     fi
     log "os: MowBite OS -> OpenMower"
     # (without an answer there's no export either)
-    if [ -n "$silent" ]; then status switch_os openmower stop old silent; else status switch_os openmower export; fi
+    if [ "$os_asked" = silent ]; then status switch_os openmower stop old silent; else status switch_os openmower export; fi
     ;;
   openmower\ *) log "os: back to OpenMower, on from $(get switch_os | cut -d' ' -f2)" ;;
   *) return 1 ;;
@@ -2978,10 +2997,10 @@ os_back() {
   os_on
 }
 # on from its step, after a stop halfway too. each step notes the next or ends it, one that can't be noted (a full
-# disk) stops it. the OS still running at the stop of the way back (on after a stop halfway): idle in the dock asked
-# again and its map exported anew first
+# disk) stops it. the OS still running at the stop of the way back (on after a stop halfway or once more after it
+# couldn't be stopped): asked again (os_ask) and its map exported anew first
 os_on() {
-  local c was fresh=
+  local c was
   while :; do
     was=$(get switch_os)
     # shellcheck disable=SC2086
@@ -2993,18 +3012,17 @@ os_on() {
     os:start) os_start ;;
     os:wait) os_wait ;;
     os:back) os_undo "$3" "$(printf '%s\n' "$was" | cut -d' ' -f4-)" ;;
-    openmower:export) fresh=1 && os_export ;;
+    openmower:export) { [ -n "$os_asked" ] || os_ask ""; } && os_export ;;
     openmower:stop)
       c=$(os_box os)
-      if [ -z "$fresh" ] && [ -n "$c" ] && running "$c" && ! { [ "${4:-}" = silent ] && os_silent; }; then
-        if ! docked; then
-          log "os: the mower isn't idle in the dock, MowBite OS stays"
-          outcome os error not_docked
-          return 1
-        fi
-        status switch_os openmower export
+      if [ -z "$os_asked" ] && [ -n "$c" ] && running "$c"; then
+        os_ask "" && status switch_os openmower export
+      elif os_down && ! os_broker_left; then
+        status switch_os openmower om ${3:+"$3"} ${4:+"$4"}
       else
-        os_down && ! os_broker_left && status switch_os openmower om ${3:+"$3"} ${4:+"$4"} || { outcome os error stop; false; }
+        [ -z "$c" ] || ! running "$c" || os_stays
+        outcome os error stop
+        false
       fi
       ;;
     openmower:om) os_om_make && status switch_os openmower data ${3:+"$3"} ${4:+"$4"} || { outcome os error back; false; } ;;
@@ -3028,6 +3046,7 @@ os_resume() {
     return 1
   fi
   log "os: stopped halfway, on from $(get switch_os)"
+  os_asked=
   os_on
 }
 
@@ -3468,7 +3487,7 @@ os_export() {
       ;;
     2)
       log "os: MowBite OS isn't idle, it stays"
-      status switch_os
+      os_stays
       outcome os error busy
       return 1
       ;;
@@ -3476,7 +3495,7 @@ os_export() {
       # (on after a stop halfway nothing asked the dock, and an export that fails doesn't say the mower is idle)
       if ! docked; then
         log "os: its export failed ($rc) and the mower isn't idle in the dock, MowBite OS stays"
-        status switch_os
+        os_stays
         outcome os error not_docked
         return 1
       fi
@@ -3522,12 +3541,12 @@ os_datum_same() {
     END { exit (lat == "" || lon == "" || off(lat, o[1]) || off(lon, o[2])) }'
 }
 # why OpenMower keeps its map and doesn't get the OS's export in folder $1, nothing when it can have it. empty: no area
-# in it, but in OpenMower's own (or that can't be read). datum: it doesn't count from OpenMower's datum, or one of the
+# to mow in it, but some area in OpenMower's own (or that can't be read). datum: it doesn't count from OpenMower's datum, or one of the
 # two isn't there. unsafe: an area not to be mowed in it, and the OpenMower that's here doesn't know mowable
 os_map_not() {
   local own="$STATE/om.map" rc
-  if ! has_areas "$1/map.json"; then
-    data_run "$(mount_at "$OM" /data/ros map.json)" read 1 > "$own" 2>> "$LOG"
+  if ! tr -d ' \t\r\n' < "$1/map.json" | grep -q '"type":"mow"'; then
+    data_run "$(mount_at "$OM" /data/ros map.json)" show 1 > "$own" 2>> "$LOG"
     rc=$?
     # (3: it has none)
     [ $rc -eq 3 ] || { [ $rc -eq 0 ] && ! has_areas "$own"; } || echo empty

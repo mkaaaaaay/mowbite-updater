@@ -8,7 +8,7 @@
 #                              short unpacks without a word), moved over it, then read again against them. done
 #                              again from the start it ends the same (a stop halfway)
 #   data.sh schema <n> <piece> the number in the piece's schema file, 1 without one (the format before it had one)
-#   data.sh read <n> <piece>   the piece, a file, as it is. 3 when there's none
+#   data.sh show <n> <piece>   the piece, a file, as it is. 3 when there's none
 #   data.sh swap <n> <piece>   /b/<piece> (an export) moved over the piece with the owner and mode of the one there,
 #                              only a file that isn't empty and starts with {
 set -u
@@ -86,7 +86,7 @@ swap)
   sync
   cmp -s "/b/$piece" "$piece" || { echo "data.sh: $piece isn't the export" >&2; exit 1; }
   ;;
-read)
+show)
   [ -e "$piece" ] || exit 3
   cat "$piece"
   ;;

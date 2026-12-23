@@ -34,6 +34,9 @@ cd /w/s && echo 1 > schema && echo token > notify.conf && chmod 600 notify.conf 
 mkdir /w/s/.updater-put && echo half > /w/s/.updater-put/x
 at /w/s /w/o
 run keep 1 . || bad "a folder isn't kept"
+[ "$(run show 1 notify.conf)" = token ] || bad "a file isn't shown"
+run show 1 nothing
+[ $? = 3 ] || bad "show: a file that isn't there"
 [ "$(find /w/o -mindepth 1 | sort | tr '\n' ' ')" = "/w/o/1.schema /w/o/1.sums /w/o/1.tar " ] && [ ! -e /tmp/k ] || bad "left after keeping: $(find /w/o /tmp -mindepth 1)"
 tar -tf /w/o/1.tar | grep -q updater-put && bad "what it unpacks into is kept too"
 rm -rf /w/s/.updater-put

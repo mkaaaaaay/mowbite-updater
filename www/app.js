@@ -1371,7 +1371,7 @@ function missing() {
 
 // MowBite OS in OpenMower's place, on OpenMower's card. os_switch: "yes <MB> keep|drop import|kept" offered, "no <why>
 // [<MB needed> <MB there>]", "on <since>". switch_os: its step there ("os <step>") or back ("openmower <step> [map [lost]|old
-// [unsafe|datum|empty]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
+// [unsafe|datum|empty|silent]]", the way there given up: "os back rolled_back|error <why>"). os and os_at: how the last one ended. os_safety
 // check_failed: on it, its lock for driving by itself closed. os_emergency: an emergency on it. os_sounds quiet: the board's own sounds not back from it
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');

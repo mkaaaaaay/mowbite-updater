@@ -2675,7 +2675,7 @@ cp -rp /stacks /fake/on_os_stacks
 chown 1000:1001 /vol/ros/map.json
 chmod 640 /vol/ros/map.json
 echo 0 > /fake/export
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report ''
 echo '{"jsonrpc":"2.0","result":{"sounds":[],"board_sounds":"quiet"},"id":"x"}' > /fake/os_sound
 : > /fake/calls
@@ -2684,7 +2684,7 @@ alone os os_switch openmower
 [ "$(first '^rpc sound.speaker {"present":false}$')" -lt "$(first '^exec')" ] && [ -z "$(get os_sounds)" ] ||
   bad "os: the board's own sounds not back before its export: $(grep '^rpc\|^exec' /fake/calls | tr '\n' '|'), $(get os_sounds)"
 rm -f /fake/os_sound
-[ "$(cat /vol/ros/map.json)" = '{"areas":["os"]}' ] && [ "$(stat -c %u:%g:%a /vol/ros/map.json)" = 1000:1001:640 ] || bad "os: the map not taken: $(cat /vol/ros/map.json), $(stat -c %u:%g:%a /vol/ros/map.json)"
+[ "$(cat /vol/ros/map.json)" = '{"areas":[{"id":"os","type":"mow"}]}' ] && [ "$(stat -c %u:%g:%a /vol/ros/map.json)" = 1000:1001:640 ] || bad "os: the map not taken: $(cat /vol/ros/map.json), $(stat -c %u:%g:%a /vol/ros/map.json)"
 ! running mowbite-os && ! running mowbite-mosquitto && [ "$(get os_stack)" = mbt-os ] || bad "os: the OS not stopped"
 [ "$(first '^start omq')" -lt "$(first '^start om$')" ] && [ "$(first '^hold')" -lt "$(first '^start om$')" ] || bad "os: OpenMower before its broker or unheld"
 [ "$(data_dirs openmower | wc -l)" -ge 2 ] || bad "os: what OpenMower had not kept before the map came"
@@ -2692,14 +2692,14 @@ rm -f /fake/os_sound
 # lost, no report) and one that is (the inactive area left out). without an area while OpenMower has some (or its map
 # can't be read), from another datum or none, an area not to be mowed for an OpenMower that doesn't know that: its own
 # kept. taken: none on both sides, OpenMower without a map, the datum the same to 2 cm, the area for a newer OpenMower
-for w in lost busy failed gone out inactive mowable active noreport left empty nodock unread bare nomap moved nodatum nowhere close dont dont_new; do
+for w in lost busy failed gone out inactive mowable active noreport left empty nav nodock unread bare nomap moved nodatum nowhere close dont dont_new; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
   for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
   echo '{"areas":["front"]}' > /vol/ros/map.json
   rm -f /fake/om_old
-  echo '{"areas":["os"]}' > /fake/os_map
+  echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
   report '{"kind": "drawn"}'
   case $w in
   lost) echo 0 > /fake/export ;;
@@ -2710,20 +2710,21 @@ for w in lost busy failed gone out inactive mowable active noreport left empty n
   inactive | left)
     echo 0 > /fake/export
     report '{"kind": "inactive", "id": "Wg1", "name": "Weg"}'
-    if [ $w = inactive ]; then echo '{"areas": [{"id": "Wg1", "properties": {"type": "mow"}}]}' > /fake/os_map; else echo '{"areas": [{"id": "G2"}]}' > /fake/os_map; fi
+    if [ $w = inactive ]; then echo '{"areas": [{"id": "Wg1", "properties": {"type": "mow"}}, {"id": "G2", "properties": {"type": "mow"}}]}' > /fake/os_map; else echo '{"areas": [{"id": "G2", "properties": {"type": "mow"}}]}' > /fake/os_map; fi
     ;;
   mowable | active)
     echo 0 > /fake/export
     report "{\"kind\": \"property\", \"id\": \"N3\", \"name\": \"\", \"key\": \"$w\"}"
     ;;
   noreport) echo 0 > /fake/export && : > /fake/os_report ;;
-  empty | nodock | unread | bare | nomap)
+  empty | nav | nodock | unread | bare | nomap)
     echo 0 > /fake/export
     echo '{"areas": [ ], "docking_stations": []}' > /fake/os_map
     echo '{"lost": [], "datum": null}' > /fake/os_report
     case $w in
+    nav) echo '{"areas": [{"id": "N1", "properties": {"type": "nav"}}]}' > /fake/os_map && report '' ;;
     nodock) echo '{"areas": [ ], "docking_stations": [{"id": "D"}]}' > /fake/os_map && report '' ;;
-    unread) : > /fake/fail_read ;;
+    unread) : > /fake/fail_show ;;
     bare) echo '{ "areas": [] }' > /vol/ros/map.json ;;
     nomap) rm /vol/ros/map.json ;;
     esac
@@ -2744,11 +2745,11 @@ for w in lost busy failed gone out inactive mowable active noreport left empty n
   own=$(cat /vol/ros/map.json 2> /dev/null)
   alone os os_switch openmower
   echo 1 > /fake/mower
-  rm -f /fake/fail_read
+  rm -f /fake/fail_show
   [ ! -e /fake/datum.x ] || mv /fake/datum.x /fake/datum
   case $w in
-  empty | nodock | unread | moved | nodatum | nowhere | dont)
-    case $w in empty | nodock | unread) why=empty ;; dont) why=unsafe ;; *) why=datum ;; esac
+  empty | nav | nodock | unread | moved | nodatum | nowhere | dont)
+    case $w in empty | nav | nodock | unread) why=empty ;; dont) why=unsafe ;; *) why=datum ;; esac
     [ "$(get os | cut -d' ' -f1,3-)" = "back old $why" ] && on_om && no_notes && [ "$(cat /vol/ros/map.json)" = "$own" ] ||
       bad "os: OpenMower's map not kept ($w): $(get os), $(cat /vol/ros/map.json)"
     ;;
@@ -2787,7 +2788,7 @@ for w in out docked; do
   docked) [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om || bad "os: on after a stop with a failed export in the dock: $(get os)" ;;
   esac
 done
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report '{"kind": "drawn"}'
 # the board's own sounds from the OS: nothing to do (no board_sounds, null, own, no answer), back within 60 s, said when
 # the OS turns sound.speaker away or they don't come back in time
@@ -2843,7 +2844,7 @@ for w in moved taken held ran emergency young stuck plain mute unknown late_move
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
   for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
   echo 0 > /fake/export
-  echo '{"areas":["os"]}' > /fake/os_map
+  echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
   report ''
   r '{"state":"none"}' > /fake/os_alarm.get
   r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
@@ -2947,9 +2948,11 @@ done
 rm -f "$REQ" /fake/os_alarm.get /fake/os_system.hold
 status os_emergency
 # an OS that says nothing about the mower (it hangs, or its broker is gone): said, back only with a second tap and
-# without its map. not while it says where the mower is, not without having been said before. on after a stop halfway
-# the mower asked again: with an answer as always
-for w in silent broker blind anyway drives resumed resumed_docked resumed_drives; do
+# without its map. not while it says where the mower is, not without having been said before. that tap is good once: on
+# after a stop halfway, or tapped again after it couldn't be stopped, all of it is asked again, and what's against it
+# leaves the OS on with the way back offered
+stays() { running mowbite-os && [ -z "$(get switch_os)" ] && [ "$(get os_switch | cut -d' ' -f1)" = on ] && ! called '^exec'; }
+for w in silent broker blind anyway drives resumed resumed_plain resumed_docked resumed_drives resumed_alarm resumed_busy stuck; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
@@ -2965,24 +2968,48 @@ for w in silent broker blind anyway drives resumed resumed_docked resumed_drives
   anyway) status os error silent ;;
   drives) status os error silent && echo "0 MOWING" > /fake/mower ;;
   resumed*)
+    # (as after a way there that failed and an OS that couldn't be stopped: nothing offered)
     status switch_os openmower stop old silent
+    status os_switch
+    status os error silent
     how=openmower
-    case $w in *_docked) echo 1 > /fake/mower ;; *_drives) echo "0 MOWING" > /fake/mower ;; esac
+    case $w in
+    *_plain) status switch_os openmower stop map ;;
+    *_docked | *_alarm | *_busy) echo 1 > /fake/mower ;;
+    *_drives) echo "0 MOWING" > /fake/mower ;;
+    esac
+    [ $w != resumed_alarm ] || r '{"state":"taken","since":1}' > /fake/os_alarm.get
+    [ $w != resumed_busy ] || echo 2 > /fake/export
     ;;
+  stuck) status os error silent && : > /fake/os_stop_fail ;;
   esac
   : > /fake/calls
-  alone os os_switch $how
+  if [ $w = resumed ]; then alone os os_resume; else alone os os_switch $how; fi
   echo 1 > /fake/mower
+  rm -f /fake/os_alarm.get /fake/os_stop_fail
   case $w in
-  silent | broker | blind) [ "$(get os)" = "error silent" ] && running mowbite-os && [ -z "$(get switch_os)" ] && ! called '^exec' || bad "os: an OS without an answer ($w): $(get os), $(get switch_os)" ;;
-  anyway | resumed)
+  silent | broker | blind | resumed | resumed_plain) [ "$(get os)" = "error silent" ] && stays || bad "os: an OS without an answer ($w): $(get os), $(get switch_os)" ;;
+  anyway)
     [ "$(get os | cut -d' ' -f1,3-)" = "back old silent" ] && on_om && no_notes && ! running mowbite-os && ! called '^exec' &&
       [ "$(cat /vol/ros/map.json)" = '{"areas":["front"]}' ] || bad "os: not back from an OS without an answer ($w): $(get os), $(policies)"
     ;;
-  drives | resumed_drives) [ "$(get os)" = "error not_docked" ] && running mowbite-os && ! called '^exec' || bad "os: back though the mower drives ($w): $(get os)" ;;
+  drives | resumed_drives) [ "$(get os)" = "error not_docked" ] && stays || bad "os: back though the mower drives ($w): $(get os), $(get switch_os), $(get os_switch)" ;;
+  resumed_alarm) [ "$(get os)" = "error alarm" ] && stays || bad "os: on with its alarm on: $(get os), $(get switch_os)" ;;
+  resumed_busy) [ "$(get os)" = "error busy" ] && [ -z "$(get switch_os)" ] && [ "$(get os_switch | cut -d' ' -f1)" = on ] || bad "os: busy after a stop, no way back offered: $(get os), $(get os_switch)" ;;
+  stuck) [ "$(get os)" = "error stop" ] && stays || bad "os: one that can't be stopped, no way back offered: $(get os), $(get switch_os)" ;;
   resumed_docked) [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om || bad "os: on in the dock without its map: $(get os)" ;;
   esac
 done
+# (said until it answers again)
+cp -p /fake/on_os /st/status
+status os error silent
+echo "0 unknown" > /fake/mower
+os_safety
+[ "$(get os)" = "error silent" ] || bad "os: an OS without an answer no longer said: $(get os)"
+echo "0 MOWING" > /fake/mower
+os_safety
+[ -z "$(get os)" ] || bad "os: still said to be silent though it answers: $(get os)"
+echo 1 > /fake/mower
 cp -p /fake/on_os /st/status
 rm -f "$REQ"
 cgi switch=anyway
@@ -3143,21 +3170,21 @@ alone os os_switch os
 [ "$(get os_deletes)" = r/pl:edge ] || bad "os: what's deleted with OpenMower not said: $(get os_deletes)"
 [ "$(first 'compose om .*rm')" -lt "$(first '^rmi')" ] && [ "$(first '^rmi')" -lt "$(first '^pull r/os:t1')" ] || bad "os: deleted in the wrong order"
 echo 0 > /fake/export
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report ''
 echo r/om@sha256:dom > /fake/reg_gone
 alone os os_switch openmower
 rm /fake/reg_gone
 [ "$(get os)" = "error registry" ] && running mowbite-os && [ -z "$(get switch_os)" ] || bad "os: back without OpenMower in its registry: $(get os)"
 echo 0 > /fake/export
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report ''
 : > /fake/calls
 alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && running om && running pl && running omq && running mb && no_notes ||
   bad "os: not back with OpenMower from its registry: $(get os), $(policies)"
 [ "$(first '^rmi r/os:t1')" -lt "$(first '^pull r/om@sha256:dom')" ] || bad "os: OpenMower downloaded next to the OS's image: $(grep '^rmi\|^pull' /fake/calls | tr '\n' '|')"
-[ "$(first '^pull r/om@sha256:dom')" -lt "$(first 'compose om .*--no-start')" ] && [ "$(cat /vol/ros/map.json)" = '{"areas":["os"]}' ] ||
+[ "$(first '^pull r/om@sha256:dom')" -lt "$(first 'compose om .*--no-start')" ] && [ "$(cat /vol/ros/map.json)" = '{"areas":[{"id":"os","type":"mow"}]}' ] ||
   bad "os: OpenMower not made again with the OS's map: $(grep '^pull\|compose' /fake/calls | tr '\n' '|')"
 [ "$(first '^build pl')" -lt "$(first '^start om$')" ] || bad "os: the planner not built before OpenMower"
 # OpenMower made again and not started yet: its broker answers, it doesn't (0 unknown), the planner built all the same.
@@ -3169,7 +3196,7 @@ for w in quiet mute; do
   big_sizes
   alone os os_switch os
   echo 0 > /fake/export
-  echo '{"areas":["os"]}' > /fake/os_map
+  echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
   report ''
   : > /fake/calls
   [ "$w" = quiet ] || : > /fake/mute
@@ -3200,7 +3227,7 @@ echo 1000 > /fake/free
 big_sizes
 alone os os_switch os
 echo 0 > /fake/export
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report ''
 : > /fake/nostart_planner
 alone os os_switch openmower
@@ -3237,7 +3264,7 @@ os_fresh
 big_sizes
 alone os os_switch os
 echo 0 > /fake/export
-echo '{"areas":["os"]}' > /fake/os_map
+echo '{"areas":[{"id":"os","type":"mow"}]}' > /fake/os_map
 report ''
 (
   check_room() { { echo "cache 0"; om_spare | while read -r i b; do echo "img ${i#sha256:} $b r/om:edge openmower"; done; } > "$STATE/room"; }
@@ -3338,26 +3365,30 @@ mkdir -p "$STATE/os.new"
 echo "0 MOWING" > /fake/mower
 alone os os_resume
 [ "$(get os | cut -d' ' -f1)" = error ] && on_om && no_notes || bad "os: on while the mower drives: $(get os)"
-# the way back on from its stop with the OS still running: idle in the dock asked again, its map exported anew
+# the way back with an OS that can't be stopped: on it as before, tapped again. on after a stop halfway there with the
+# OS still running: idle in the dock asked again, its map exported anew
 os_fresh
 os_away
 alone os os_switch os
 echo 0 > /fake/export
-echo '{"areas":["old"]}' > /fake/os_map
+echo '{"areas":[{"type":"mow","id":"old"}]}' > /fake/os_map
 report ''
 : > /fake/os_stop_fail
 alone os os_switch openmower
 rm /fake/os_stop_fail
-[ "$(get os)" = "error stop" ] && [ "$(get switch_os | cut -d' ' -f1,2)" = "openmower stop" ] && running mowbite-os || bad "os: a stop that failed on the way back: $(get os), $(get switch_os)"
+on_still() { running mowbite-os && [ -z "$(get switch_os)" ] && [ "$(get os_switch | cut -d' ' -f1)" = on ]; }
+[ "$(get os)" = "error stop" ] && on_still || bad "os: a stop that failed on the way back: $(get os), $(get switch_os)"
 echo "0 MOWING" > /fake/mower
+status switch_os openmower stop map
 : > /fake/calls
 alone os os_resume
-[ "$(get os)" = "error not_docked" ] && [ "$(get switch_os | cut -d' ' -f1,2)" = "openmower stop" ] && running mowbite-os && ! called '^stop' ||
+[ "$(get os)" = "error not_docked" ] && on_still && ! called '^stop' ||
   bad "os: the OS stopped on the way back while the mower drives: $(get os), $(get switch_os)"
 echo 1 > /fake/mower
-echo '{"areas":["new"]}' > /fake/os_map
+echo '{"areas":[{"type":"mow","id":"new"}]}' > /fake/os_map
+status switch_os openmower stop map
 alone os os_resume
-[ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om && no_notes && [ "$(cat /vol/ros/map.json)" = '{"areas":["new"]}' ] ||
+[ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om && no_notes && [ "$(cat /vol/ros/map.json)" = '{"areas":[{"type":"mow","id":"new"}]}' ] ||
   bad "os: not back with the map exported anew: $(get os), $(cat /vol/ros/map.json)"
 # the OS running again before OpenMower starts: OpenMower stays off
 os_fresh
