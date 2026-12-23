@@ -323,6 +323,7 @@ const DE = {
   'Back to OpenMower': 'Zurück zu OpenMower',
   "The way back to OpenMower stopped halfway, OpenMower doesn't run yet.": 'Der Rückweg zu OpenMower blieb auf halber Strecke stehen, OpenMower läuft noch nicht.',
   'Continue the way back': 'Rückweg fortsetzen',
+  "After that, OpenMower uses its schedule from before the switch again. If it has a start or OpenMower is in automatic mode, the mower will start moving on its own.": 'Danach gilt wieder der Zeitplan von OpenMower von vor dem Umstieg. Steht darin ein Start oder ist OpenMower im Automatikmodus, fährt der Mäher von selbst los.',
   'Really continue?': 'Wirklich fortsetzen?',
   'Switching to MowBite OS': 'Wechsel zu MowBite OS',
   "If MowBite OS doesn't run as it should, OpenMower comes back as it was.": 'Läuft MowBite OS nicht wie erwartet, kommt OpenMower zurück, wie es war.',
@@ -1568,9 +1569,12 @@ function osPart() {
   const result = osResult();
   const last = !(offer === 'on' && state === 'switched' && result.level === 'ok') && lastLine(result, at, 'os');
   const go = (key, label, question, query) => h('div', {class: 'act'}, twoTaps(key, tr(label), tr(question), () => ask(query)));
+  // (before each tap that starts OpenMower again, also with an emergency)
+  const starts = () => h('p', {class: 'warn'}, tr("After that, OpenMower uses its schedule from before the switch again. If it has a start or OpenMower is in automatic mode, the mower will start moving on its own."));
   let body = null;
   if (way === 'openmower') {
     body = [!(state === 'error' && (why === 'back' || why === 'stop')) && h('p', {class: 'error'}, tr("The way back to OpenMower stopped halfway, OpenMower doesn't run yet.")),
+      starts(),
       go('switch:openmower', 'Continue the way back', 'Really continue?', 'switch=openmower')];
   } else if (offer === 'on') {
     body = [dim(tr('MowBite OS runs the mower since {when}. OpenMower is stopped, its data stays as it was.', {when: when(a)})),
@@ -1578,6 +1582,7 @@ function osPart() {
       S('os_drop') && dim(tr("OpenMower's version is downloaded again, that needs the internet.")),
       S('os_safety') === 'check_failed' && h('p', {class: 'error'},
         tr("A safety check in MowBite OS's setup failed, so it won't drive on its own. OpenMower doesn't know this check and will mow again without it.")),
+      starts(),
       go('switch:openmower', 'Back to OpenMower', 'Really go back?', 'switch=openmower'),
       ...osEmergency(go)];
   } else if (offer === 'yes') {
