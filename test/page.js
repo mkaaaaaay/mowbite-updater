@@ -195,9 +195,9 @@ const STATUS = JSON.stringify({
   room.status.os_ran = 'om:no:running';
   for (const [os, more, want, anyway] of [
     ['switched 1 import', {}, [], false],
-    ['switched 1 import nomap', {}, ["couldn't take over OpenMower's map"], false],
-    ['switched 1 import part', {}, ['not all of its settings'], false],
-    ['error silent', {}, ["doesn't answer", 'with its blade off', 'its map from before'], true],
+    ['switched 1 import nomap', {}, ["OpenMower's map couldn't be imported"], false],
+    ['switched 1 import part', {}, ['not all settings'], false],
+    ['error silent', {}, ["isn't responding", 'with the blade stopped', 'its map from before'], true],
     ['error emergency ' + since, {os_emergency: since + ' 600'}, ["couldn't be reset for 11 min"], true],
     ['error stop', {switch_os: 'openmower stop map'}, ["couldn't be stopped"], false],
   ]) {
@@ -208,7 +208,7 @@ const STATUS = JSON.stringify({
     for (const w of [...want, 'its schedule from before the switch']) if (!text.includes(w)) bad('on MowBite OS (' + os + '), not said: ' + w + ': ' + text);
     if (!find(p, 'switch:openmower')) bad('on MowBite OS (' + os + '): no way back');
     if (!!find(p, 'switch:anyway') !== anyway) bad('on MowBite OS (' + os + '): back anyway ' + !anyway);
-    if (os === 'switched 1 import' && text.includes('it took over')) bad('on MowBite OS: said twice: ' + text);
+    if (os === 'switched 1 import' && /took over|imported/.test(text)) bad('on MowBite OS: said twice: ' + text);
   }
   // back on OpenMower with its own map: why
   for (const [why, want] of [['datum', 'reference point'], ['empty', 'has no areas'], ['unsafe', 'area mowed'], ['silent', 'its own map']]) {

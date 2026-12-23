@@ -208,9 +208,9 @@ const DE = {
   "Emergency stop on MowBite OS: the way back waits until it is reset there.": 'Notaus in MowBite OS: Der Weg zurück wartet, bis er dort zurückgesetzt ist.',
   "The emergency stop on MowBite OS couldn't be reset for {min} min. OpenMower resets it when it starts. If a stop button is still pressed or the mower is lifted, it stays.": 'Der Notaus in MowBite OS ließ sich seit {min} min nicht zurücksetzen. OpenMower setzt ihn beim Start zurück. Ist noch eine Stopptaste gedrückt oder der Mäher angehoben, bleibt er bestehen.',
   "Back anyway": 'Trotzdem zurück',
-  "MowBite OS doesn't answer, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only go back if the mower is in the dock with its blade off. OpenMower will keep its map from before the switch.": 'MowBite OS antwortet nicht. Der Updater weiß deshalb nicht, wo der Mäher steht und ob er mäht. Ein Neustart des Containers von MowBite OS kann helfen. Geh nur zurück, wenn der Mäher mit stehendem Messer in der Station steht. OpenMower behält seine Karte von vor dem Umstieg.',
-  'Is the mower in the dock with its blade off?': 'Steht der Mäher mit stehendem Messer in der Station?',
-  "not done: MowBite OS doesn't answer": 'nicht gemacht: MowBite OS antwortet nicht',
+  "MowBite OS isn't responding, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only switch back if the mower is in the dock with the blade stopped. OpenMower will keep its map from before the switch.": 'MowBite OS antwortet nicht. Der Updater weiß deshalb nicht, wo der Mäher steht und ob er mäht. Ein Neustart des MowBite-OS-Containers kann helfen. Geh nur zurück, wenn der Mäher im Dock steht und das Messer stillsteht. OpenMower behält seine Karte von vor dem Umstieg.',
+  'Is the mower in the dock with the blade stopped?': 'Steht der Mäher im Dock und steht das Messer still?',
+  "not done: MowBite OS isn't responding": 'nicht gemacht: MowBite OS antwortet nicht',
   "Really go back with the emergency stop?": 'Wirklich mit dem Notaus zurück?',
   "not done: the mower wasn't ready in the dock. Tap again when it's there.": 'nicht gemacht: Der Mäher stand nicht bereit im Dock. Noch einmal tippen, wenn er dort steht.',
   "not done: the mower wasn't ready in the dock": 'nicht gemacht: Der Mäher stand nicht bereit im Dock',
@@ -326,7 +326,7 @@ const DE = {
   'Back to OpenMower': 'Zurück zu OpenMower',
   "The way back to OpenMower stopped halfway, OpenMower doesn't run yet.": 'Der Rückweg zu OpenMower blieb auf halber Strecke stehen, OpenMower läuft noch nicht.',
   'Continue the way back': 'Rückweg fortsetzen',
-  "After that, OpenMower uses its schedule from before the switch again. If it has a start or OpenMower is in automatic mode, the mower will start moving on its own.": 'Danach gilt wieder der Zeitplan von OpenMower von vor dem Umstieg. Steht darin ein Start oder ist OpenMower im Automatikmodus, fährt der Mäher von selbst los.',
+  'After that, OpenMower uses its schedule from before the switch again. If a start is scheduled or OpenMower is in automatic mode, the mower will start moving on its own.': 'Danach gilt wieder der OpenMower-Zeitplan von vor dem Umstieg. Ist darin ein Start eingetragen oder ist OpenMower im Automatikmodus, fährt der Mäher von selbst los.',
   'Really continue?': 'Wirklich fortsetzen?',
   'Switching to MowBite OS': 'Wechsel zu MowBite OS',
   "If MowBite OS doesn't run as it should, OpenMower comes back as it was.": 'Läuft MowBite OS nicht wie erwartet, kommt OpenMower zurück, wie es war.',
@@ -370,9 +370,9 @@ const DE = {
   "OpenMower's map from before kept": 'Karte von OpenMower von vorher behalten',
   'OpenMower started': 'OpenMower gestartet',
   "switched to MowBite OS, it took over OpenMower's map and settings": 'zu MowBite OS gewechselt, es hat Karte und Einstellungen von OpenMower übernommen',
-  "switched to MowBite OS, but it couldn't take over OpenMower's map. OpenMower keeps its map for the way back": 'zu MowBite OS gewechselt, aber die Karte von OpenMower ließ sich nicht übernehmen. OpenMower behält seine Karte für den Rückweg',
-  "switched to MowBite OS, it took over OpenMower's map but not all of its settings. Check the settings in MowBite": 'zu MowBite OS gewechselt, es hat die Karte von OpenMower übernommen, aber nicht alle Einstellungen. Prüfe die Einstellungen in MowBite',
-  "switched to MowBite OS, but it couldn't be read what it took over from OpenMower. Check the map and the settings in MowBite": 'zu MowBite OS gewechselt, aber was es von OpenMower übernommen hat, ließ sich nicht lesen. Prüfe Karte und Einstellungen in MowBite',
+  "switched to MowBite OS, but OpenMower's map couldn't be imported. OpenMower keeps its map for switching back": 'zu MowBite OS gewechselt, aber die Karte von OpenMower ließ sich nicht übernehmen. OpenMower behält seine Karte für den Rückweg',
+  "switched to MowBite OS: OpenMower's map was imported, but not all settings. Check the settings in MowBite": 'zu MowBite OS gewechselt: Die Karte von OpenMower wurde übernommen, aber nicht alle Einstellungen. Prüfe die Einstellungen in MowBite',
+  "switched to MowBite OS, but what was imported from OpenMower couldn't be read. Check the map and settings in MowBite": 'zu MowBite OS gewechselt, aber was von OpenMower übernommen wurde, ließ sich nicht auslesen. Prüfe Karte und Einstellungen in MowBite',
   'switched to MowBite OS, with its own data from before': 'zu MowBite OS gewechselt, mit seinen eigenen Daten von vorher',
   "MowBite OS didn't run as it should: {why}. OpenMower runs again as before.": 'MowBite OS lief nicht wie erwartet: {why}. OpenMower läuft wieder wie vorher.',
   "it didn't start": 'es ist nicht gestartet',
@@ -388,8 +388,8 @@ const DE = {
   "back on OpenMower with the map from MowBite OS, some areas couldn't be taken over": 'zurück auf OpenMower mit der Karte aus MowBite OS, manche Flächen ließen sich nicht übernehmen',
   "The board's own sounds stay off: MowBite OS couldn't hand them back. For them, switch to MowBite OS once more, choose no speaker in its app with the mower standing still, then come back": 'Die eigenen Töne der Platine bleiben aus: MowBite OS konnte sie nicht zurückgeben. Dafür noch einmal zu MowBite OS wechseln, dort in der App bei stehendem Mäher „kein Lautsprecher“ wählen und wieder zurückkommen',
   "back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: Die Karte aus MowBite OS hätte eine Fläche mähen lassen, die nicht gemäht wird. Änderungen an der Karte unter MowBite OS fehlen darin',
-  "back on OpenMower with its own map from before the switch: MowBite OS's map has a different reference point or it couldn't be checked, the areas would have been in the wrong place. Changes to the map on MowBite OS aren't in it": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: Die Karte aus MowBite OS hat einen anderen Bezugspunkt oder er ließ sich nicht prüfen, die Flächen wären am falschen Ort gelandet. Änderungen an der Karte unter MowBite OS fehlen darin',
-  "back on OpenMower with its own map from before the switch: MowBite OS's map has no areas": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: In der Karte aus MowBite OS sind keine Flächen',
+  "back on OpenMower with its own map from before the switch: The MowBite OS map has a different reference point or it couldn't be checked. The areas would have ended up in the wrong place. Changes made to the map in MowBite OS aren't included": 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: Die Karte aus MowBite OS hat einen anderen Bezugspunkt oder er ließ sich nicht prüfen. Die Flächen wären sonst am falschen Ort gelandet. Änderungen an der Karte unter MowBite OS sind nicht enthalten',
+  'back on OpenMower with its own map from before the switch: The MowBite OS map has no areas': 'zurück auf OpenMower mit seiner Karte von vor dem Umstieg: In der Karte aus MowBite OS sind keine Flächen',
   'back on OpenMower, with its own map from before the switch': 'zurück auf OpenMower, mit seiner eigenen Karte von vor dem Wechsel',
   "nothing done: it isn't possible right now": 'nicht gemacht: Das geht gerade nicht',
   "nothing done: MowBite's schedule couldn't be held": 'nicht gemacht: Der Zeitplan von MowBite ließ sich nicht anhalten',
@@ -1492,7 +1492,7 @@ const OS_ERRORS = {
   registry: "nothing deleted: OpenMower's version can't be downloaded right now, it would be needed for the way back. OpenMower runs again as before.",
   busy: "MowBite OS wasn't idle in the dock, it stays. Tap again when the mower is ready in the dock.",
   back: "OpenMower didn't come back, the mower can't mow. Tap Continue the way back.",
-  silent: "not done: MowBite OS doesn't answer",
+  silent: "not done: MowBite OS isn't responding",
   interrupted: 'stopped before anything changed (the mower or the updater restarted), OpenMower stays',
 };
 // why the way there was given up after OpenMower had stopped ("os back error <why>"): schedule with its time, battery
@@ -1511,9 +1511,9 @@ const OS_GIVEN_UP = {
 };
 // what MowBite OS couldn't take over on the way there (os "switched <unix> import <what>")
 const OS_TOOK = {
-  nomap: "switched to MowBite OS, but it couldn't take over OpenMower's map. OpenMower keeps its map for the way back",
-  part: "switched to MowBite OS, it took over OpenMower's map but not all of its settings. Check the settings in MowBite",
-  unknown: "switched to MowBite OS, but it couldn't be read what it took over from OpenMower. Check the map and the settings in MowBite",
+  nomap: "switched to MowBite OS, but OpenMower's map couldn't be imported. OpenMower keeps its map for switching back",
+  part: "switched to MowBite OS: OpenMower's map was imported, but not all settings. Check the settings in MowBite",
+  unknown: "switched to MowBite OS, but what was imported from OpenMower couldn't be read. Check the map and settings in MowBite",
 };
 // how the last one ended, like a part's result
 function osResult() {
@@ -1528,8 +1528,8 @@ function osResult() {
       return warn(tr("MowBite OS didn't run as it should: {why}. OpenMower runs again as before.", {why: trWhy(OS_WHY, a)}));
     case 'back':
       if (b === 'old' && c === 'unsafe') return warn(tr("back on OpenMower with its own map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it"));
-      if (b === 'old' && c === 'datum') return warn(tr("back on OpenMower with its own map from before the switch: MowBite OS's map has a different reference point or it couldn't be checked, the areas would have been in the wrong place. Changes to the map on MowBite OS aren't in it"));
-      if (b === 'old' && c === 'empty') return warn(tr("back on OpenMower with its own map from before the switch: MowBite OS's map has no areas"));
+      if (b === 'old' && c === 'datum') return warn(tr("back on OpenMower with its own map from before the switch: The MowBite OS map has a different reference point or it couldn't be checked. The areas would have ended up in the wrong place. Changes made to the map in MowBite OS aren't included"));
+      if (b === 'old' && c === 'empty') return warn(tr('back on OpenMower with its own map from before the switch: The MowBite OS map has no areas'));
       if (b !== 'map') return ok(tr('back on OpenMower, with its own map from before the switch'));
       return c === 'lost' ? warn(tr("back on OpenMower with the map from MowBite OS, some areas couldn't be taken over")) : ok(tr('back on OpenMower, with the map from MowBite OS'));
     case 'error':
@@ -1556,8 +1556,8 @@ function osEmergency(go) {
 }
 // MowBite OS that didn't answer to the way back ("error silent"): back only with a tap that says so
 const osSilent = (go) => [
-  h('p', {class: 'warn'}, tr("MowBite OS doesn't answer, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only go back if the mower is in the dock with its blade off. OpenMower will keep its map from before the switch.")),
-  go('switch:anyway', 'Back anyway', 'Is the mower in the dock with its blade off?', 'switch=anyway')];
+  h('p', {class: 'warn'}, tr("MowBite OS isn't responding, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only switch back if the mower is in the dock with the blade stopped. OpenMower will keep its map from before the switch.")),
+  go('switch:anyway', 'Back anyway', 'Is the mower in the dock with the blade stopped?', 'switch=anyway')];
 // for the top when it went wrong: OpenMower not back (red), MowBite OS that didn't run lately (yellow)
 function osTrouble() {
   if (S('switch_os').startsWith('openmower ')) return {text: tr("OpenMower isn't back yet"), tone: 'bad'};
@@ -1579,7 +1579,7 @@ function osPart() {
   const last = !(offer === 'on' && state === 'switched' && result.level === 'ok') && lastLine(result, at, 'os');
   const go = (key, label, question, query) => h('div', {class: 'act'}, twoTaps(key, tr(label), tr(question), () => ask(query)));
   // (before each tap that starts OpenMower again, also with an emergency)
-  const starts = () => h('p', {class: 'warn'}, tr("After that, OpenMower uses its schedule from before the switch again. If it has a start or OpenMower is in automatic mode, the mower will start moving on its own."));
+  const starts = () => h('p', {class: 'warn'}, tr('After that, OpenMower uses its schedule from before the switch again. If a start is scheduled or OpenMower is in automatic mode, the mower will start moving on its own.'));
   let body = null;
   if (way === 'openmower') {
     body = [!(state === 'error' && (why === 'back' || why === 'stop')) && h('p', {class: 'error'}, tr("The way back to OpenMower stopped halfway, OpenMower doesn't run yet.")),
