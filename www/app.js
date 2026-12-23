@@ -208,6 +208,9 @@ const DE = {
   "Emergency stop on MowBite OS: the way back waits until it is reset there.": 'Notaus in MowBite OS: Der Weg zurück wartet, bis er dort zurückgesetzt ist.',
   "The emergency stop on MowBite OS couldn't be reset for {min} min. OpenMower resets it when it starts. If a stop button is still pressed or the mower is lifted, it stays.": 'Der Notaus in MowBite OS ließ sich seit {min} min nicht zurücksetzen. OpenMower setzt ihn beim Start zurück. Ist noch eine Stopptaste gedrückt oder der Mäher angehoben, bleibt er bestehen.',
   "Back anyway": 'Trotzdem zurück',
+  "MowBite OS doesn't answer, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only go back if the mower is in the dock with its blade off. OpenMower will keep its map from before the switch.": 'MowBite OS antwortet nicht. Der Updater weiß deshalb nicht, wo der Mäher steht und ob er mäht. Ein Neustart des Containers von MowBite OS kann helfen. Geh nur zurück, wenn der Mäher mit stehendem Messer in der Station steht. OpenMower behält seine Karte von vor dem Umstieg.',
+  'Is the mower in the dock with its blade off?': 'Steht der Mäher mit stehendem Messer in der Station?',
+  "not done: MowBite OS doesn't answer": 'nicht gemacht: MowBite OS antwortet nicht',
   "Really go back with the emergency stop?": 'Wirklich mit dem Notaus zurück?',
   "not done: the mower wasn't ready in the dock. Tap again when it's there.": 'nicht gemacht: Der Mäher stand nicht bereit im Dock. Noch einmal tippen, wenn er dort steht.',
   "not done: the mower wasn't ready in the dock": 'nicht gemacht: Der Mäher stand nicht bereit im Dock',
@@ -1488,6 +1491,7 @@ const OS_ERRORS = {
   registry: "nothing deleted: OpenMower's version can't be downloaded right now, it would be needed for the way back. OpenMower runs again as before.",
   busy: "MowBite OS wasn't idle in the dock, it stays. Tap again when the mower is ready in the dock.",
   back: "OpenMower didn't come back, the mower can't mow. Tap Continue the way back.",
+  silent: "not done: MowBite OS doesn't answer",
   interrupted: 'stopped before anything changed (the mower or the updater restarted), OpenMower stays',
 };
 // why the way there was given up after OpenMower had stopped ("os back error <why>"): schedule with its time, battery
@@ -1549,6 +1553,10 @@ function osEmergency(go) {
   if (!(min * 60 >= stuck)) return [h('p', {class: 'warn'}, tr("Emergency stop on MowBite OS: the way back waits until it is reset there."))];
   return [h('p', {class: 'warn'}, tr("The emergency stop on MowBite OS couldn't be reset for {min} min. OpenMower resets it when it starts. If a stop button is still pressed or the mower is lifted, it stays.", {min})), go('switch:anyway', 'Back anyway', 'Really go back with the emergency stop?', 'switch=anyway')];
 }
+// MowBite OS that didn't answer to the way back ("error silent"): back only with a tap that says so
+const osSilent = (go) => [
+  h('p', {class: 'warn'}, tr("MowBite OS doesn't answer, so the updater can't tell where the mower is or whether it's mowing. Restarting the MowBite OS container may help. Only go back if the mower is in the dock with its blade off. OpenMower will keep its map from before the switch.")),
+  go('switch:anyway', 'Back anyway', 'Is the mower in the dock with its blade off?', 'switch=anyway')];
 // for the top when it went wrong: OpenMower not back (red), MowBite OS that didn't run lately (yellow)
 function osTrouble() {
   if (S('switch_os').startsWith('openmower ')) return {text: tr("OpenMower isn't back yet"), tone: 'bad'};
@@ -1584,7 +1592,7 @@ function osPart() {
         tr("A safety check in MowBite OS's setup failed, so it won't drive on its own. OpenMower doesn't know this check and will mow again without it.")),
       starts(),
       go('switch:openmower', 'Back to OpenMower', 'Really go back?', 'switch=openmower'),
-      ...osEmergency(go)];
+      ...(S('os') === 'error silent' ? osSilent(go) : osEmergency(go))];
   } else if (offer === 'yes') {
     body = [dim(tr("MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower comes back as it was.")),
       dim(tr(c === 'kept' ? "MowBite OS starts with its own map and settings from the last time it ran, not with OpenMower's current ones." : "MowBite OS takes over OpenMower's map and mower_params.yaml.")),

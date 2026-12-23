@@ -20,7 +20,8 @@
 #                       yes): OpenMower's data kept, its containers stopped, the OS's stack made and seen running, else
 #                       OpenMower as it was. ?switch=openmower: back the same way with the OS's map, while it's on the OS
 #                       (not with its alarm on, a hold or an emergency). ?switch=anyway: back with an emergency on the OS
-#                       that stood OS_STUCK s unbroken (os_emergency)
+#                       that stood OS_STUCK s unbroken (os_emergency), or after a way back the OS didn't answer to
+#                       (os error silent)
 #   POST ?self          the updater itself to its newest version within the next minute (with ?now: first)
 #   POST ?check         look within the next minute whether there's something new
 #   POST ?calib         lines "<path> <value>": a calibration written into OpenMower's mower_params.yaml within the next
@@ -159,8 +160,8 @@ POST)
     ;;
   switch=anyway)
     since=$(get os_emergency | cut -d' ' -f1)
-    [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ] && [ -n "$since" ] &&
-      [ $(($(now) - since)) -ge "$OS_STUCK" ] && request "switch anyway"
+    [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ] &&
+      { [ "$(get os)" = "error silent" ] || { [ -n "$since" ] && [ $(($(now) - since)) -ge "$OS_STUCK" ]; }; } && request "switch anyway"
     ;;
   data=*) is_part "${p%-*}" && data_dirs "${p%-*}" | grep -qxF "$DATA/$p" && request "data ${p%-*} ${p##*-}" ;;
   # a calibration's values for OpenMower's mower_params.yaml, lines "<path> <value>" from its list (CALIB), or back to

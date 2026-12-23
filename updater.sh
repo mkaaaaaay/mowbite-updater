@@ -61,12 +61,14 @@ MQTT_OPTS=${XDG_CONFIG_HOME:-$HOME/.config}/mosquitto_sub
 MQTT_PUB_OPTS=${XDG_CONFIG_HOME:-$HOME/.config}/mosquitto_pub
 # the mower as OpenMower says it right now over mqtt (nothing the broker kept from before): "1" idle in the dock, else
 # "0 <state>" (MOWING, IDLE out of the dock or with the dock's power gone, unknown while OpenMower doesn't answer),
-# nothing when there's no broker to ask
+# nothing when there's no broker to ask. mqtt: with $2 also one the broker kept
 mqtt() {
-  local t="$1"
+  local t="$1" old=-R
+  [ -z "${2:-}" ] || old=
   set -- -h "${MQTT_HOST:-127.0.0.1}" -p "${MQTT_PORT:-1883}"
   [ -n "$MQTT_USER" ] && [ ! -s "$MQTT_OPTS" ] && set -- "$@" -u "$MQTT_USER" -P "$MQTT_PASSWORD"
-  timeout 10 mosquitto_sub "$@" -t "$t" -R -C 1 -W 6 2> /dev/null
+  # shellcheck disable=SC2086
+  timeout 10 mosquitto_sub "$@" -t "$t" $old -C 1 -W 6 2> /dev/null
 }
 mower() {
   local s rc state charging sub
@@ -2757,7 +2759,7 @@ os_look() {
 # and drives without it, the way back warns then. gone with an answer without it, kept without an answer
 os_safety() {
   if [ "$(get os_switch | cut -d' ' -f1)" = on ] && [ -z "$(get switch_os)" ]; then
-    os_emergency_note "$(os_rpc system.hold)"
+    os_emergency_note "$(os_hold "$(os_rpc system.hold)")"
     case $(os_rpc setup.get) in
     *'"why":"CHECK_FAILED"'*) status os_safety check_failed ;;
     *'"result":'*) status os_safety ;;
@@ -2777,9 +2779,24 @@ os_emergency_note() {
   *'"result":'*) status os_emergency ;;
   esac
 }
+# the answer $1 to system.hold. an OS before api 117 only knows it with seconds and answers with an error: its hold from
+# mowbite/hold (kept by its broker, gone when it ends) and its emergency from its robot_state then, in the same form.
+# nothing without a robot_state coming in right now
+os_hold() {
+  local s u e
+  case $1 in *'"result":'*) printf '%s\n' "$1" && return ;; esac
+  s=$(mqtt robot_state/json)
+  [ -n "$s" ] || return 0
+  u=$(mqtt mowbite/hold kept | sed -n 's/.*"until": *\([0-9]*\).*/\1/p')
+  e=$(printf '%s' "$s" | sed -n 's/.*"emergency_reason": *\([0-9]*\).*/\1/p')
+  # (on, without a reason)
+  [ "${e:-0}" != 0 ] || ! printf '%s' "$s" | grep -Eq '"emergency": *(1|true)' || e=1
+  echo "{\"result\":{\"hold_until\":${u:-0},\"emergency_reason\":${e:-0}}}"
+}
 # what the OS says against the way back, from alarm.get and system.hold (each asked once more after OS_RETRY s when it
 # doesn't answer): its alarm on, the mower moved or taken (alarm), a hold that still runs (held), an emergency (emergency,
-# with anyway $1 only once it stood OS_STUCK s unbroken: it can't be reset there). what it doesn't answer or know: nothing
+# with anyway $1 only once it stood OS_STUCK s unbroken: it can't be reset there). an alarm it doesn't answer or know:
+# nothing
 os_guard() {
   local a h u since
   a=$(os_rpc alarm.get)
@@ -2789,6 +2806,7 @@ os_guard() {
     [ -n "$a" ] || a=$(os_rpc alarm.get)
     [ -n "$h" ] || h=$(os_rpc system.hold)
   fi
+  h=$(os_hold "$h")
   os_emergency_note "$h" met
   if printf '%s' "$a" | grep -Eq '"result":\{.*"state":"(moved|taken)"'; then
     log "os: MowBite OS's alarm is on (the mower was moved or taken), it stays"
@@ -2812,17 +2830,24 @@ os_guard() {
   return 1
 }
 
-# form: status os switched <unix s> import [nomap|part|unknown]|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty]
-# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
+# MowBite OS says nothing about the mower, asked twice: it hangs or its broker is gone
+os_silent() {
+  case $(mower) in "" | "0 unknown") ;; *) return 1 ;; esac
+  sleep "$OS_RETRY"
+  case $(mower) in "" | "0 unknown") ;; *) return 1 ;; esac
+}
+
+# form: status os switched <unix s> import [nomap|part|unknown]|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty|silent]
+# form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>|silent
 # a tap on its card: to MowBite OS (os) or back to OpenMower (openmower, anyway: with an emergency on the OS that
-# can't be reset)
+# can't be reset, or though the OS doesn't answer, once that was said)
 os_switch() {
   if [ "$1" = os ]; then os_there; else os_back "$1"; fi
   status progress
 }
 # form: status switch_os os pull|stop|drop|start|wait
 # form: status switch_os os back rolled_back|error <why>
-# form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe|datum|empty]]
+# form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe|datum|empty|silent]]
 # form: status os_ran <container>:<its restart policy>:running|stopped ...
 # form: status os_image <image> <its id, or -> <MB free it needs> import|kept
 # form: status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
@@ -2879,7 +2904,7 @@ os_there() {
 }
 # the way back: on the OS idle in the dock or not running, or on from where it stopped
 os_back() {
-  local c d need have
+  local c d need have silent=
   case $(get switch_os) in
   "")
     if [ -z "$(get os_ran)" ]; then
@@ -2887,13 +2912,22 @@ os_back() {
       return 1
     fi
     c=$(os_box os)
-    if [ -n "$c" ] && running "$c" && ! docked; then
-      log "os: the mower isn't idle in the dock, MowBite OS stays"
-      outcome os error not_docked
-      return 1
-    fi
-    if [ -n "$c" ] && running "$c" && ! os_guard "${1:-}"; then
-      return 1
+    if [ -n "$c" ] && running "$c"; then
+      if ! docked; then
+        if ! os_silent; then
+          log "os: the mower isn't idle in the dock, MowBite OS stays"
+          outcome os error not_docked
+          return 1
+        elif [ "${1:-}" != anyway ] || [ "$(get os)" != "error silent" ]; then
+          log "os: MowBite OS doesn't answer, it stays"
+          outcome os error silent
+          return 1
+        fi
+        log "os: back though MowBite OS doesn't answer"
+        silent=1
+      elif ! os_guard "${1:-}"; then
+        return 1
+      fi
     fi
     # (with drop: its version from its registry, with room for it once the OS's image is deleted)
     d=$(get os_drop | cut -d' ' -f1)
@@ -2913,7 +2947,8 @@ os_back() {
       fi
     fi
     log "os: MowBite OS -> OpenMower"
-    status switch_os openmower export
+    # (without an answer there's no export either)
+    if [ -n "$silent" ]; then status switch_os openmower stop old silent; else status switch_os openmower export; fi
     ;;
   openmower\ *) log "os: back to OpenMower, on from $(get switch_os | cut -d' ' -f2)" ;;
   *) return 1 ;;
@@ -2939,7 +2974,7 @@ os_on() {
     openmower:export) fresh=1 && os_export ;;
     openmower:stop)
       c=$(os_box os)
-      if [ -z "$fresh" ] && [ -n "$c" ] && running "$c"; then
+      if [ -z "$fresh" ] && [ -n "$c" ] && running "$c" && ! { [ "${4:-}" = silent ] && os_silent; }; then
         if ! docked; then
           log "os: the mower isn't idle in the dock, MowBite OS stays"
           outcome os error not_docked

@@ -2144,6 +2144,7 @@ pull_image() {
 mqtt() {
   case $1 in
   robot_state/json) [ -s /fake/state ] && cat /fake/state && return 0; return 27 ;;
+  mowbite/hold) [ "${2:-}" = kept ] && cat /fake/os_hold 2> /dev/null; return 27 ;;
   *) for c in omq mowbite-mosquitto; do running "$c" && return 27; done; [ -e /fake/foreign ] && return 27; return 1 ;;
   esac
 }
@@ -2786,10 +2787,12 @@ done
 rm -f /tmp/t /tmp/sl /tmp/sc /tmp/own_at
 # what the OS says against the way back: its alarm on (moved, taken) and a hold that still runs turn it away, a hold
 # that ran out not; an emergency turns it away, with anyway too until it stood OS_STUCK s unbroken; an OS that answers
-# neither (asked twice) or doesn't know them doesn't. one of the two without an answer is asked once more by itself
+# neither (asked twice) or doesn't know them doesn't. one of the two without an answer is asked once more by itself. an
+# OS before api 117 (old_) answers system.hold with an error: its hold from mowbite/hold, its emergency from robot_state
 OS_RETRY=0
 r() { printf '{"jsonrpc":"2.0","result":%s,"id":"x"}\n' "$1"; }
-for w in moved taken held ran emergency young stuck plain mute unknown late_moved late_held; do
+state='"current_state":"IDLE","is_charging":1,"battery_percentage":0.8'
+for w in moved taken held ran emergency young stuck plain mute unknown late_moved late_held old_none old_held old_ran old_emergency old_flag old_plain old_stuck mute_emergency; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
@@ -2812,15 +2815,31 @@ for w in moved taken held ran emergency young stuck plain mute unknown late_move
     ;;
   mute) rm /fake/os_alarm.get /fake/os_system.hold ;;
   unknown) echo '{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":"x"}' | tee /fake/os_alarm.get > /fake/os_system.hold ;;
+  old_* | mute_emergency)
+    # shellcheck disable=SC2030
+    echo '{"jsonrpc":"2.0","error":{"code":-32602,"message":"seconds: a whole number from 0 to 7200"},"id":"x"}' > /fake/os_system.hold
+    case $w in
+    old_held) echo "{\"until\": $(($(now) + 600))}" > /fake/os_hold ;;
+    old_ran) echo "{\"until\": $(($(now) - 5))}" > /fake/os_hold ;;
+    old_emergency | old_plain | old_stuck) echo "{$state,\"emergency\":1,\"emergency_reason\":8}" > /fake/state ;;
+    old_flag) echo "{$state,\"emergency\":true,\"emergency_reason\":0}" > /fake/state ;;
+    mute_emergency) rm /fake/os_system.hold && echo "{$state,\"emergency\":1,\"emergency_reason\":8}" > /fake/state ;;
+    esac
+    case $w in old_plain | old_stuck) status os_emergency "$(($(now) - 700))" 600 ;; esac
+    [ $w != old_stuck ] || how=anyway
+    ;;
   late_moved) r '{"state":"moved","since":1}' > /fake/os_alarm.get && : > /fake/os_alarm.get.late ;;
   late_held) r "{\"hold_until\":$(($(now) + 600)),\"emergency_reason\":0}" > /fake/os_system.hold && : > /fake/os_system.hold.late ;;
   esac
   : > /fake/calls
   alone os os_switch $how
+  rm -f /fake/os_hold
+  echo "{$state,\"emergency\":0,\"emergency_reason\":0}" > /fake/state
   case $w in
-  moved | taken | held | emergency | young | plain | late_moved | late_held)
+  moved | taken | held | emergency | young | plain | late_moved | late_held | old_held | old_emergency | old_flag | old_plain | mute_emergency)
     want=${w#late_}
-    case $want in moved | taken) want=alarm ;; young | plain) want=emergency ;; esac
+    want=${want#old_}
+    case $want in moved | taken) want=alarm ;; young | plain | flag | mute_emergency) want=emergency ;; esac
     [ "$(get os | cut -d' ' -f1,2)" = "error $want" ] && running mowbite-os && [ -z "$(get switch_os)" ] && ! called '^exec' ||
       bad "os: back with $w on the OS: $(get os), $(get switch_os)"
     [ $w != late_moved ] || [ "$(grep -c '^rpc alarm.get' /fake/calls) $(grep -c '^rpc system.hold' /fake/calls)" = "2 1" ] ||
@@ -2843,11 +2862,26 @@ status os_emergency 100 600
 os_safety
 [ "$(get os_emergency)" = "100 600" ] || bad "os: the emergency's first time not kept: $(get os_emergency)"
 rm /fake/os_system.hold
+cp /fake/state /fake/state.x && : > /fake/state
 os_safety
+mv /fake/state.x /fake/state
 [ "$(get os_emergency)" = "100 600" ] || bad "os: the emergency's time gone without an answer: $(get os_emergency)"
 r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
 os_safety
 [ -z "$(get os_emergency)" ] || bad "os: an emergency kept after it was reset: $(get os_emergency)"
+# (an OS before api 117: as its robot_state says it, kept while none comes in)
+echo '{"jsonrpc":"2.0","error":{"code":-32602,"message":"x"},"id":"x"}' > /fake/os_system.hold
+for w in stands none reset; do
+  status os_emergency 100 600
+  case $w in
+  stands) echo "{$state,\"emergency\":1,\"emergency_reason\":8}" > /fake/state ;;
+  none) : > /fake/state ;;
+  reset) echo "{$state,\"emergency\":0,\"emergency_reason\":0}" > /fake/state ;;
+  esac
+  os_safety
+  case $w in reset) want= ;; *) want="100 600" ;; esac
+  [ "$(get os_emergency)" = "$want" ] || bad "os: the emergency of an OS before api 117 ($w): $(get os_emergency)"
+done
 # (one only seen at a look isn't timed, it may be reset and come again unseen: its time is the first the way back was
 # turned away for it, back anyway counts from there)
 r '{"hold_until":0,"emergency_reason":8}' > /fake/os_system.hold
@@ -2867,6 +2901,51 @@ for t in 500 700; do
 done
 rm -f "$REQ" /fake/os_alarm.get /fake/os_system.hold
 status os_emergency
+# an OS that says nothing about the mower (it hangs, or its broker is gone): said, back only with a second tap and
+# without its map. not while it says where the mower is, not without having been said before. on after a stop halfway
+# the mower asked again: with an answer as always
+for w in silent broker blind anyway drives resumed resumed_docked resumed_drives; do
+  cp -p /fake/on_os /st/status
+  rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
+  for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
+  for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
+  echo '{"areas":["front"]}' > /vol/ros/map.json
+  echo 0 > /fake/export
+  report ''
+  how=anyway
+  echo "0 unknown" > /fake/mower
+  case $w in
+  silent) how=openmower ;;
+  broker) how=openmower && : > /fake/mower ;;
+  anyway) status os error silent ;;
+  drives) status os error silent && echo "0 MOWING" > /fake/mower ;;
+  resumed*)
+    status switch_os openmower stop old silent
+    how=openmower
+    case $w in *_docked) echo 1 > /fake/mower ;; *_drives) echo "0 MOWING" > /fake/mower ;; esac
+    ;;
+  esac
+  : > /fake/calls
+  alone os os_switch $how
+  echo 1 > /fake/mower
+  case $w in
+  silent | broker | blind) [ "$(get os)" = "error silent" ] && running mowbite-os && [ -z "$(get switch_os)" ] && ! called '^exec' || bad "os: an OS without an answer ($w): $(get os), $(get switch_os)" ;;
+  anyway | resumed)
+    [ "$(get os | cut -d' ' -f1,3-)" = "back old silent" ] && on_om && no_notes && ! running mowbite-os && ! called '^exec' &&
+      [ "$(cat /vol/ros/map.json)" = '{"areas":["front"]}' ] || bad "os: not back from an OS without an answer ($w): $(get os), $(policies)"
+    ;;
+  drives | resumed_drives) [ "$(get os)" = "error not_docked" ] && running mowbite-os && ! called '^exec' || bad "os: back though the mower drives ($w): $(get os)" ;;
+  resumed_docked) [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om || bad "os: on in the dock without its map: $(get os)" ;;
+  esac
+done
+cp -p /fake/on_os /st/status
+rm -f "$REQ"
+cgi switch=anyway
+[ ! -s "$REQ" ] || bad "cgi: back anyway without a reason"
+status os error silent
+cgi switch=anyway
+grep -qx 'switch anyway' "$REQ" 2> /dev/null || bad "cgi: back from an OS without an answer not taken"
+rm -f "$REQ"
 # OpenMower that doesn't come back: noted, a tap goes on
 cp -p /fake/on_os /st/status
 for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
