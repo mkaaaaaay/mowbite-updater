@@ -2052,6 +2052,7 @@ os_fresh() {
   echo "os_model nx60i" > "$CONF"
   status os_release os-0123456789ab r/os:t1 nx60i
   mkdir -p "$STATE/os.index" && echo preview > "$STATE/os.index/channel"
+  took
   status parts openmower:om:openmower planner:pl:build mowbite:mb:image
   check_room
   : > /fake/calls
@@ -2239,6 +2240,8 @@ docker() {
     return "$a"
     ;;
   run)
+    # (what the OS took over)
+    case "$*" in *",dst=/d,"*" /d/migrate.json") cat /fake/os_migrate 2> /dev/null && return; return 1 ;; esac
     for a; do
       [ "$a" = cat ] && img=1
       # (OpenMower's image looked into: one from before it knew mowable)
@@ -2256,6 +2259,10 @@ docker() {
     ;;
   *) command docker "$@" ;;
   esac
+}
+# the note of the OS's import: taken $1, why something wasn't $2, its state $3
+took() {
+  printf '{\n "state": "%s",\n "taken": [%s],\n "not_taken": [{"key": "ll/x", "why": "%s"}],\n "imported": {}\n}\n' "${3:-done}" "${1-"\"map\", \"datum\""}" "${2:-unknown}" > /fake/os_migrate
 }
 # the report of an export with what's lost $1, from OpenMower's datum
 report() { printf '{"lost": [%s], "datum": {"datum_lat": %s, "datum_long": 9.2, "datum_height": 0.0}}\n' "$1" "${2:-53.1}" > /fake/os_report; }
@@ -2559,6 +2566,35 @@ grep -qx 'MOWBITE_OS_TAG=t1' /stacks/mowbite-os/.env && grep -qx 'MOWBITE_PLATFO
   bad "os: its stack's files: $(tr '\n' ' ' < /stacks/mowbite-os/.env)"
 [ -n "$(data_dirs openmower update)" ] && [ "$(get os_data)" = "$(data_dirs openmower update | head -n1)" ] || bad "os: OpenMower's data not kept"
 [ "$(grep -c '^hold' /fake/calls)" = 1 ] && [ "$(first '^hold')" -lt "$(first '^stop')" ] || bad "os: held other than once before the stop"
+# what it took over: the map and the settings it knows, no ntrip access is no fault, else said what's missing
+for w in "" ntrip nomap mapless part broken unknown unread; do
+  case $w in
+  "") took ;;
+  ntrip) took '"map", "datum"' 'invalid: host or mountpoint missing' ;;
+  nomap) took '"geometry.robot_width"' 'invalid: area 3 has 2 points' ;;
+  mapless) took '' missing ;;
+  part) took '"map", "datum"' invalid ;;
+  broken) took '"map"' unknown failed ;;
+  unknown) echo '{}' > /fake/os_migrate ;;
+  unread) rm /fake/os_migrate ;;
+  esac
+  case $w in ntrip) want= ;; mapless) want=nomap ;; broken) want=part ;; unread) want=unknown ;; *) want=$w ;; esac
+  [ "$(os_took)" = "$want" ] || bad "os: what it took over ($w): $(os_took)"
+done
+(
+  took '' invalid
+  status switch_os os wait
+  os_wait
+  [ "$(get os | cut -d' ' -f1,3-)" = "switched import nomap" ] || bad "os: a map not taken over not said: $(get os)"
+  status os_image "$(get os_image | cut -d' ' -f1-3) kept"
+  status switch_os os wait
+  os_wait
+  [ "$(get os | cut -d' ' -f1,3-)" = "switched kept" ] || bad "os: its own data from before, but: $(get os)"
+  exit "$fails"
+) || fails=$?
+status os switched "$(now)" import
+status os_image "$(get os_image | cut -d' ' -f1-3) import"
+took
 # meanwhile OpenMower and what stopped with it are left alone
 : > /fake/calls
 run request openmower mowbite planner

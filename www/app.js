@@ -366,6 +366,9 @@ const DE = {
   "OpenMower's map from before kept": 'Karte von OpenMower von vorher behalten',
   'OpenMower started': 'OpenMower gestartet',
   "switched to MowBite OS, it took over OpenMower's map and settings": 'zu MowBite OS gewechselt, es hat Karte und Einstellungen von OpenMower übernommen',
+  "switched to MowBite OS, but it couldn't take over OpenMower's map. OpenMower keeps its map for the way back": 'zu MowBite OS gewechselt, aber die Karte von OpenMower ließ sich nicht übernehmen. OpenMower behält seine Karte für den Rückweg',
+  "switched to MowBite OS, it took over OpenMower's map but not all of its settings. Check the settings in MowBite": 'zu MowBite OS gewechselt, es hat die Karte von OpenMower übernommen, aber nicht alle Einstellungen. Prüfe die Einstellungen in MowBite',
+  "switched to MowBite OS, but it couldn't be read what it took over from OpenMower. Check the map and the settings in MowBite": 'zu MowBite OS gewechselt, aber was es von OpenMower übernommen hat, ließ sich nicht lesen. Prüfe Karte und Einstellungen in MowBite',
   'switched to MowBite OS, with its own data from before': 'zu MowBite OS gewechselt, mit seinen eigenen Daten von vorher',
   "MowBite OS didn't run as it should: {why}. OpenMower runs again as before.": 'MowBite OS lief nicht wie erwartet: {why}. OpenMower läuft wieder wie vorher.',
   "it didn't start": 'es ist nicht gestartet',
@@ -1500,6 +1503,12 @@ const OS_GIVEN_UP = {
   files: OS_NOT.files,
   import: OS_NOT.import,
 };
+// what MowBite OS couldn't take over on the way there (os "switched <unix> import <what>")
+const OS_TOOK = {
+  nomap: "switched to MowBite OS, but it couldn't take over OpenMower's map. OpenMower keeps its map for the way back",
+  part: "switched to MowBite OS, it took over OpenMower's map but not all of its settings. Check the settings in MowBite",
+  unknown: "switched to MowBite OS, but it couldn't be read what it took over from OpenMower. Check the map and the settings in MowBite",
+};
 // how the last one ended, like a part's result
 function osResult() {
   const [state, a, b, c] = S('os').split(' ');
@@ -1507,6 +1516,7 @@ function osResult() {
   const warn = (text) => ({text, level: 'warn'});
   switch (state) {
     case 'switched':
+      if (OS_TOOK[c]) return warn(tr(OS_TOOK[c]));
       return ok(tr(b === 'kept' ? 'switched to MowBite OS, with its own data from before' : "switched to MowBite OS, it took over OpenMower's map and settings"));
     case 'rolled_back':
       return warn(tr("MowBite OS didn't run as it should: {why}. OpenMower runs again as before.", {why: trWhy(OS_WHY, a)}));
@@ -1554,8 +1564,9 @@ function osPart() {
   if (!st.conf.os && !way && !S('os_ran')) return null;
   const [state, why] = S('os').split(' ');
   const at = /^\d+$/.test(S('os_at')) ? Number(S('os_at')) : null;
-  // (on it: the line about it says when)
-  const last = !(offer === 'on' && state === 'switched') && lastLine(osResult(), at, 'os');
+  // (on it: the line about it says when, here only what it couldn't take over)
+  const result = osResult();
+  const last = !(offer === 'on' && state === 'switched' && result.level === 'ok') && lastLine(result, at, 'os');
   const go = (key, label, question, query) => h('div', {class: 'act'}, twoTaps(key, tr(label), tr(question), () => ask(query)));
   let body = null;
   if (way === 'openmower') {

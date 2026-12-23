@@ -1679,7 +1679,8 @@ dir=$WORK/img/os
 mkdir -p "$dir"
 cat > "$dir/os.sh" << 'EOF'
 #!/bin/sh
-if [ -e /state/os-halt ]; then echo "MOWBITE_OS_HALT the board"; else { echo "$DATUM"; ls /import/openmower/ros /import/openmower/params; } > "$MOWBITE_DATA_DIR/imported"; fi
+if [ -e /state/os-halt ]; then echo "MOWBITE_OS_HALT the board"; else { echo "$DATUM"; ls /import/openmower/ros /import/openmower/params; } > "$MOWBITE_DATA_DIR/imported"
+  [ -e "$MOWBITE_DATA_DIR/migrate.json" ] || echo '{"state": "done", "taken": ["map", "datum"], "not_taken": []}' > "$MOWBITE_DATA_DIR/migrate.json"; fi
 while :; do
   mosquitto_sub -h 127.0.0.1 -p "$MQTT_PORT" -t rpc/request | while read -r l; do
     id=$(printf '%s' "$l" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')

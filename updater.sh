@@ -2812,7 +2812,7 @@ os_guard() {
   return 1
 }
 
-# form: status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty]
+# form: status os switched <unix s> import [nomap|part|unknown]|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty]
 # form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
 # a tap on its card: to MowBite OS (os) or back to OpenMower (openmower, anyway: with an emergency on the OS that
 # can't be reset)
@@ -3224,12 +3224,35 @@ os_seen() {
   done
   return 1
 }
+# what the OS says its import took over from OpenMower (its migrate.json): nothing for the map and the settings, nomap
+# without the map, part when a setting isn't valid or the import broke off, unknown when that can't be read. no ntrip
+# access is no fault
+os_took() {
+  local n
+  n=$(docker run --rm --network none --pull never --mount "type=bind,src=$(env_val "$(os_dir)/.env" MOWBITE_DATA_DIR),dst=/d,readonly" \
+    --entrypoint cat "$(image_of "$ME")" /d/migrate.json 2> /dev/null | tr -d ' \t\r\n')
+  case $n in *'"taken":['*) ;; *) echo unknown && return ;; esac
+  if ! printf '%s' "$n" | sed 's/.*"taken":\[\([^]]*\)\].*/\1/' | tr ',' '\n' | grep -qxF '"map"'; then
+    echo nomap
+  elif ! printf '%s' "$n" | grep -qF '"state":"done"' || printf '%s' "$n" | sed 's/"why":"invalid:hostormountpointmissing"//' | grep -qF '"why":"invalid'; then
+    echo part
+  fi
+}
 os_wait() {
+  local new took=
   if os_seen; then
+    new=$(get os_image | cut -d' ' -f4)
+    [ "$new" != import ] || took=$(os_took)
     status os_switch on "$(now)"
     status switch_os
     log "os: MowBite OS runs on the mower ($(get os_image | cut -d' ' -f1)), OpenMower stopped"
-    outcome os switched "$(now)" "$(get os_image | cut -d' ' -f4)"
+    case $took in
+    nomap) log "os: it couldn't take over OpenMower's map" ;;
+    part) log "os: it took over OpenMower's map, but not all of its settings" ;;
+    unknown) log "os: what it took over can't be read" ;;
+    esac
+    # shellcheck disable=SC2086
+    outcome os switched "$(now)" $new $took
     return 0
   fi
   log "os: MowBite OS didn't run as it should ($os_why)"
