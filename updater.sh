@@ -2812,7 +2812,7 @@ os_guard() {
   return 1
 }
 
-# form: status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map|old [lost]
+# form: status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty]
 # form: status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>
 # a tap on its card: to MowBite OS (os) or back to OpenMower (openmower, anyway: with an emergency on the OS that
 # can't be reset)
@@ -2822,7 +2822,7 @@ os_switch() {
 }
 # form: status switch_os os pull|stop|drop|start|wait
 # form: status switch_os os back rolled_back|error <why>
-# form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe]]
+# form: status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe|datum|empty]]
 # form: status os_ran <container>:<its restart policy>:running|stopped ...
 # form: status os_image <image> <its id, or -> <MB free it needs> import|kept
 # form: status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
@@ -3428,13 +3428,52 @@ os_export_safe() {
   done
   ! printf '%s\n' "$out" | grep -qx 'id '
 }
+# a map.json $1 with at least one area
+has_areas() { tr -d ' \t\r\n' < "$1" 2> /dev/null | grep -q '"areas":\[[^]]'; }
+# the OS's export in folder $1 counts from the same datum as OpenMower's map (to 2 cm), as its report says it
+os_datum_same() {
+  local d
+  d=$(os_datum) || return 1
+  tr -d ' "\t\r\n' < "$1/report.json" 2> /dev/null | sed -n 's/.*datum:{\([^}]*\)}.*/\1/p' | tr ',' '\n' | awk -F: -v d="$d" '
+    function off(x, y) { return x - y > 0.0000002 || y - x > 0.0000002 }
+    BEGIN { split(d, o, " ") }
+    $1 == "datum_lat" { lat = $2 }
+    $1 == "datum_long" { lon = $2 }
+    END { exit (lat == "" || lon == "" || off(lat, o[1]) || off(lon, o[2])) }'
+}
+# why OpenMower keeps its map and doesn't get the OS's export in folder $1, nothing when it can have it. empty: no area
+# in it, but in OpenMower's own (or that can't be read). datum: it doesn't count from OpenMower's datum, or one of the
+# two isn't there. unsafe: an area not to be mowed in it, and the OpenMower that's here doesn't know mowable
+os_map_not() {
+  local own="$STATE/om.map" rc
+  if ! has_areas "$1/map.json"; then
+    data_run "$(mount_at "$OM" /data/ros map.json)" read 1 > "$own" 2>> "$LOG"
+    rc=$?
+    # (3: it has none)
+    [ $rc -eq 3 ] || { [ $rc -eq 0 ] && ! has_areas "$own"; } || echo empty
+    rm -f "$own"
+  elif ! os_datum_same "$1"; then
+    echo datum
+  elif tr -d ' \t\r\n' < "$1/map.json" | grep -q '"mowable":false' && ! om_knows mowable; then
+    echo unsafe
+  fi
+}
+# OpenMower's image has the word $1 in what loads its map
+om_knows() {
+  docker run --rm --network none --pull never --entrypoint grep "$(image_of "$OM")" -q "$1" \
+    /opt/open_mower_ros/devel/lib/mower_map/mower_map_service > /dev/null 2>&1
+}
 # map: OpenMower's map.json from the OS's export, what it has now kept first. old: as it was before the way there (the
-# OS had it read-only)
+# OS had it read-only), also when it can't have the export (os_map_not)
 os_data() {
-  local how
+  local how why=
   how=$(get switch_os | cut -d' ' -f3-)
   progress os back
-  if [ "${how%% *}" = map ]; then
+  [ "${how%% *}" != map ] || why=$(os_map_not "$(os_dir)/export")
+  if [ -n "$why" ]; then
+    log "os: OpenMower keeps its map from before, it can't have MowBite OS's ($why)"
+    how="old $why"
+  elif [ "${how%% *}" = map ]; then
     if keep_data openmower put "$(get os_data)" && data_run "$(mount_at "$OM" /data/ros map.json)" swap 1 "$(os_dir)/export" > /dev/null 2>> "$LOG"; then
       log "os: OpenMower's map.json from MowBite OS's export"
     else

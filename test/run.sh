@@ -1704,7 +1704,9 @@ case $(cat /state/os-export 2> /dev/null) in
 busy) exit 2 ;;
 fail) exit 1 ;;
 esac
-echo '{"areas":["front","os"]}' > "$2/map.json" && echo '{"lost":[]}' > "$2/report.json"
+areas='"front","os"'
+[ ! -e /state/os-empty ] || areas=
+echo "{\"areas\":[$areas]}" > "$2/map.json" && echo '{"datum":{"datum_lat":52.1,"datum_long":9.7},"lost":[]}' > "$2/report.json"
 EOF
 cat > "$dir/nx60i.compose.yaml" << EOF
 name: $P-os
@@ -1879,8 +1881,14 @@ free_spare openmower 300 &&
   ! docker inspect "$P-om" "$P-planner" > /dev/null 2>&1 && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
   [ -n "$(val "s.get('os_drop', '')")" ] && [ "$(docker inspect -f '{{.State.Running}}' "$P-os")" = true ] &&
   ok "OpenMower and the planner deleted, the OS runs on, the way back noted" || bad "OpenMower deleted: $(val "s.get('freed')"), $(os_boxes)"
+# (nothing drawn on the OS: OpenMower's own map stays)
+: > "$WORK/state/os-empty"
+map=$(cat "$WORK/ros/map.json")
 post switch=openmower > /dev/null
-until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' map')" 900 && runs_on "$P-om" "$om_ran" &&
+until_true "s.get('os', '').startswith('back ') and s.get('os', '').endswith(' old empty')" 900 && [ "$(cat "$WORK/ros/map.json")" = "$map" ] &&
+  ok "a map without areas not taken from the OS, OpenMower's own kept" || bad "a map without areas: $(val "s.get('os')"), $(cat "$WORK/ros/map.json")"
+rm -f "$WORK/state/os-empty"
+runs_on "$P-om" "$om_ran" &&
   [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] && [ -z "$(val "s.get('os_drop', '')")" ] &&
   ! docker inspect "$P-os" > /dev/null 2>&1 &&
   ok "back on OpenMower downloaded again, the planner built again, the OS's image deleted" ||

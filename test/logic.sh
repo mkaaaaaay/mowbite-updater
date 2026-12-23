@@ -2097,7 +2097,7 @@ in_registry() { [ -e /fake/reg_down ] && return 2; ! grep -qxF "$1" /fake/reg_go
 layers() { printf 'aaaaaaaaaaaa 241172480\n'; }
 base_of() { [ "$1" = pl ] && echo r/om:edge; }
 want_of() { echo "$C1 v1.0.0 release"; }
-calib_run() { [ "$1" = read ] && cat /fake/datum; }
+calib_run() { [ "$1" = read ] && cat /fake/datum 2> /dev/null; }
 # (the release found at the last look as os_fresh says, its model nx60i fits)
 os_index() { :; }
 os_models_look() { mkdir -p "$OS_MODELS" && echo "nx60i nx60i svg" > "$OS_MODELS/fit" && status os_models nx60i; }
@@ -2239,7 +2239,14 @@ docker() {
     return "$a"
     ;;
   run)
-    for a; do [ "$a" = cat ] && img=1; done
+    for a; do
+      [ "$a" = cat ] && img=1
+      # (OpenMower's image looked into: one from before it knew mowable)
+      if [ "$a" = grep ]; then
+        case "$*" in *' sha256:om -q mowable '*) [ ! -e /fake/om_old ] ;; *) return 2 ;; esac
+        return
+      fi
+    done
     if [ -n "$img" ]; then
       for a; do :; done
       cat "/fake/osimg/${a##*/}" 2> /dev/null
@@ -2250,6 +2257,8 @@ docker() {
   *) command docker "$@" ;;
   esac
 }
+# the report of an export with what's lost $1, from OpenMower's datum
+report() { printf '{"lost": [%s], "datum": {"datum_lat": %s, "datum_long": 9.2, "datum_height": 0.0}}\n' "$1" "${2:-53.1}" > /fake/os_report; }
 policies() { for c in om omq pl mb; do printf '%s:%s:%s ' "$c" "$(cat "/fake/c/$c/policy" 2> /dev/null)" "$(cat "/fake/c/$c/status" 2> /dev/null)"; done; }
 on_om() { [ "$(policies)" = "om:unless-stopped:running omq:unless-stopped:running pl:unless-stopped:running mb:unless-stopped:running " ]; }
 no_notes() { ! grep -qE '^(switch_os|os_ran|os_drop|os_image|os_env|os_data|os_safety|gone_[a-z_]*) ' /st/status; }
@@ -2585,7 +2594,7 @@ chown 1000:1001 /vol/ros/map.json
 chmod 640 /vol/ros/map.json
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 echo '{"jsonrpc":"2.0","result":{"sounds":[],"board_sounds":"quiet"},"id":"x"}' > /fake/os_sound
 : > /fake/calls
 alone os os_switch openmower
@@ -2598,14 +2607,18 @@ rm -f /fake/os_sound
 [ "$(first '^start omq')" -lt "$(first '^start om$')" ] && [ "$(first '^hold')" -lt "$(first '^start om$')" ] || bad "os: OpenMower before its broker or unheld"
 [ "$(data_dirs openmower | wc -l)" -ge 2 ] || bad "os: what OpenMower had not kept before the map came"
 # lost, busy, an export that fails, one not safe for OpenMower (an inactive area in its map, an area's mowable or active
-# lost, no report) and one that is (the inactive area left out)
-for w in lost busy failed gone out inactive mowable active noreport left; do
+# lost, no report) and one that is (the inactive area left out). without an area while OpenMower has some (or its map
+# can't be read), from another datum or none, an area not to be mowed for an OpenMower that doesn't know that: its own
+# kept. taken: none on both sides, OpenMower without a map, the datum the same to 2 cm, the area for a newer OpenMower
+for w in lost busy failed gone out inactive mowable active noreport left empty nodock unread bare nomap moved nodatum nowhere close dont dont_new; do
   cp -p /fake/on_os /st/status
   rm -rf /stacks && cp -rp /fake/on_os_stacks /stacks
   for c in om omq pl mb; do echo no > "/fake/c/$c/policy"; echo exited > "/fake/c/$c/status"; done
   for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
   echo '{"areas":["front"]}' > /vol/ros/map.json
-  echo '{"lost": [{"kind": "drawn"}]}' > /fake/os_report
+  rm -f /fake/om_old
+  echo '{"areas":["os"]}' > /fake/os_map
+  report '{"kind": "drawn"}'
   case $w in
   lost) echo 0 > /fake/export ;;
   busy) echo 2 > /fake/export ;;
@@ -2614,18 +2627,52 @@ for w in lost busy failed gone out inactive mowable active noreport left; do
   out) echo "0 MOWING" > /fake/mower ;;
   inactive | left)
     echo 0 > /fake/export
-    printf '{"lost": [{"kind": "inactive", "id": "Wg1", "name": "Weg"}]}\n' > /fake/os_report
+    report '{"kind": "inactive", "id": "Wg1", "name": "Weg"}'
     if [ $w = inactive ]; then echo '{"areas": [{"id": "Wg1", "properties": {"type": "mow"}}]}' > /fake/os_map; else echo '{"areas": [{"id": "G2"}]}' > /fake/os_map; fi
     ;;
   mowable | active)
     echo 0 > /fake/export
-    printf '{"lost": [{"kind": "property", "id": "N3", "name": "", "key": "%s"}]}\n' $w > /fake/os_report
+    report "{\"kind\": \"property\", \"id\": \"N3\", \"name\": \"\", \"key\": \"$w\"}"
     ;;
   noreport) echo 0 > /fake/export && : > /fake/os_report ;;
+  empty | nodock | unread | bare | nomap)
+    echo 0 > /fake/export
+    echo '{"areas": [ ], "docking_stations": []}' > /fake/os_map
+    echo '{"lost": [], "datum": null}' > /fake/os_report
+    case $w in
+    nodock) echo '{"areas": [ ], "docking_stations": [{"id": "D"}]}' > /fake/os_map && report '' ;;
+    unread) : > /fake/fail_read ;;
+    bare) echo '{ "areas": [] }' > /vol/ros/map.json ;;
+    nomap) rm /vol/ros/map.json ;;
+    esac
+    ;;
+  moved | close)
+    echo 0 > /fake/export
+    if [ $w = moved ]; then report '' 53.1000004; else report '' 53.10000009; fi
+    ;;
+  nodatum) echo 0 > /fake/export && echo '{"lost": [{"kind": "data", "key": "datum"}], "datum": null}' > /fake/os_report ;;
+  nowhere) echo 0 > /fake/export && report '' && mv /fake/datum /fake/datum.x ;;
+  dont | dont_new)
+    echo 0 > /fake/export
+    report ''
+    echo '{"areas": [{"id": "G2", "properties": {"mowable": false, "type": "mow"}}]}' > /fake/os_map
+    [ $w = dont_new ] || : > /fake/om_old
+    ;;
   esac
+  own=$(cat /vol/ros/map.json 2> /dev/null)
   alone os os_switch openmower
   echo 1 > /fake/mower
+  rm -f /fake/fail_read
+  [ ! -e /fake/datum.x ] || mv /fake/datum.x /fake/datum
   case $w in
+  empty | nodock | unread | moved | nodatum | nowhere | dont)
+    case $w in empty | nodock | unread) why=empty ;; dont) why=unsafe ;; *) why=datum ;; esac
+    [ "$(get os | cut -d' ' -f1,3-)" = "back old $why" ] && on_om && no_notes && [ "$(cat /vol/ros/map.json)" = "$own" ] ||
+      bad "os: OpenMower's map not kept ($w): $(get os), $(cat /vol/ros/map.json)"
+    ;;
+  bare | nomap | close | dont_new)
+    [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && on_om && cmp -s /fake/os_map /vol/ros/map.json || bad "os: the OS's map not taken ($w): $(get os), $(cat /vol/ros/map.json)"
+    ;;
   lost) [ "$(get os | cut -d' ' -f1,3-)" = "back map lost" ] && on_om || bad "os: lost not said: $(get os)" ;;
   out) [ "$(get os)" = "error not_docked" ] && running mowbite-os && [ -z "$(get switch_os)" ] || bad "os: back while it drives: $(get os)" ;;
   busy) [ "$(get os)" = "error busy" ] && running mowbite-os && [ -n "$(get os_ran)" ] && [ -z "$(get switch_os)" ] || bad "os: busy, but: $(get os)" ;;
@@ -2659,7 +2706,7 @@ for w in out docked; do
   esac
 done
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": [{"kind": "drawn"}]}' > /fake/os_report
+report '{"kind": "drawn"}'
 # the board's own sounds from the OS: nothing to do (no board_sounds, null, own, no answer), back within 60 s, said when
 # the OS turns sound.speaker away or they don't come back in time
 for w in none null own silent back refused never; do
@@ -2713,7 +2760,7 @@ for w in moved taken held ran emergency young stuck plain mute unknown late_move
   for c in mowbite-os mowbite-mosquitto; do echo running > "/fake/c/$c/status"; done
   echo 0 > /fake/export
   echo '{"areas":["os"]}' > /fake/os_map
-  echo '{"lost": []}' > /fake/os_report
+  report ''
   r '{"state":"none"}' > /fake/os_alarm.get
   r '{"hold_until":0,"emergency_reason":0}' > /fake/os_system.hold
   how=openmower
@@ -2937,14 +2984,14 @@ alone os os_switch os
 [ "$(first 'compose om .*rm')" -lt "$(first '^rmi')" ] && [ "$(first '^rmi')" -lt "$(first '^pull r/os:t1')" ] || bad "os: deleted in the wrong order"
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 echo r/om@sha256:dom > /fake/reg_gone
 alone os os_switch openmower
 rm /fake/reg_gone
 [ "$(get os)" = "error registry" ] && running mowbite-os && [ -z "$(get switch_os)" ] || bad "os: back without OpenMower in its registry: $(get os)"
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 : > /fake/calls
 alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back map" ] && running om && running pl && running omq && running mb && no_notes ||
@@ -2963,7 +3010,7 @@ for w in quiet mute; do
   alone os os_switch os
   echo 0 > /fake/export
   echo '{"areas":["os"]}' > /fake/os_map
-  echo '{"lost": []}' > /fake/os_report
+  report ''
   : > /fake/calls
   [ "$w" = quiet ] || : > /fake/mute
   (
@@ -2994,7 +3041,7 @@ big_sizes
 alone os os_switch os
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 : > /fake/nostart_planner
 alone os os_switch openmower
 rm -f /fake/nostart_planner
@@ -3031,7 +3078,7 @@ big_sizes
 alone os os_switch os
 echo 0 > /fake/export
 echo '{"areas":["os"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 (
   check_room() { { echo "cache 0"; om_spare | while read -r i b; do echo "img ${i#sha256:} $b r/om:edge openmower"; done; } > "$STATE/room"; }
   [ "$(get os | cut -d' ' -f1)" = switched ] && [ "$(om_spare)" = "sha256:om 5800000000" ] || bad "os: OpenMower's image not offered on the OS: $(get os), $(om_spare)"
@@ -3137,7 +3184,7 @@ os_away
 alone os os_switch os
 echo 0 > /fake/export
 echo '{"areas":["old"]}' > /fake/os_map
-echo '{"lost": []}' > /fake/os_report
+report ''
 : > /fake/os_stop_fail
 alone os os_switch openmower
 rm /fake/os_stop_fail
