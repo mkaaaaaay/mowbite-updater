@@ -648,18 +648,25 @@ case $r in
 *"Cache-Control: no-cache"*'<script src="app.js?v='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'"></script>'*) ok "its page, asked for again each time" ;;
 *) bad "its page: $(printf '%s' "$r" | head -n 4 | tr '\n' ' ')" ;;
 esac
-# settings from two places at the same time: one after the other, none lost
+# settings from two places at the same time: one after the other, each one it took is there. one that waited 5 s for its
+# turn is turned down (failed) and taken when it's sent again
 ids="openmower planner mowbite $APP $APP2 $APP3"
 pids=
 for id in $ids; do
-  post conf "${id}_auto 1" > /dev/null &
+  post conf "${id}_auto 1" > "$WORK/said.$id" &
   pids="$pids $!"
 done
 # shellcheck disable=SC2086
 wait $pids
-n=0
-for id in $ids; do [ "$(val "c.get('${id}_auto')")" = 1 ] && n=$((n + 1)); done
-[ $n -eq 6 ] && ok "six settings sent at once: none lost" || bad "sent at once: $n of 6 kept ($(val 'c'))"
+n=0 again=0
+for id in $ids; do
+  if [ "$(cat "$WORK/said.$id")" != ok ]; then
+    again=$((again + 1))
+    [ "$(post conf "${id}_auto 1")" = ok ] || continue
+  fi
+  [ "$(val "c.get('${id}_auto')")" = 1 ] && n=$((n + 1))
+done
+[ $n -eq 6 ] && [ $again -lt 6 ] && ok "six settings sent at once: none lost ($again sent again)" || bad "sent at once: $n of 6 kept, $again sent again ($(val 'c'))"
 post conf "$(for id in $ids; do echo "${id}_auto 0"; done)" > /dev/null
 # a full disk, in a container of its own on its image: its status and settings stay whole, the page is told
 r=$(docker run --rm --label "mbt.run=$P" --tmpfs /s:size=64k --entrypoint sh "$REG/$P-updater:b" -c '
