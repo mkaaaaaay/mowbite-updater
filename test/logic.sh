@@ -947,6 +947,7 @@ om_back() {
     with_progress() { :; }
     rebuild_on_om() { :; }
     restart() { noted_restart "$@"; }
+    om_fw_differs() { [ "$1" = "$(cat /fake/differs 2> /dev/null)" ]; }
     back_openmower
   )
 }
@@ -956,6 +957,13 @@ echo 1777 > /fake/soon
 om_back
 [ "$(get openmower)" = "error schedule 1777" ] && ! called "^restart" && ! called "^hold" || bad "OpenMower back before the schedule: $(get openmower)"
 rm /fake/soon
+status openmower_needs sha256:new sha256:ran no
+echo r/om@sha256:p > /fake/differs
+om_back
+[ "$(get openmower)" = "error firmware back" ] && ! called "^restart" || bad "OpenMower back to one for other firmware: $(get openmower)"
+[ "$(get openmower_needs)" = "sha256:new sha256:ran no" ] || bad "its way back changed what's known of the new version: $(get openmower_needs)"
+rm /fake/differs
+status openmower_needs
 om_back
 called "^restart openmower sha256:om" && [ "$(get openmower | cut -d' ' -f1)" = back ] || bad "OpenMower back: not noted before the restart: $(grep ^restart /fake/calls)"
 fresh
@@ -1982,6 +1990,7 @@ esac
 BX
 chmod +x /fake/bx/docker
 (
+  # shellcheck disable=SC2030
   PATH=/fake/bx:$PATH
   arch() { echo arm64; }
   om_lines() { printf '1.4 2026-09-03T10:00:00\n1.5 %s\n' "$(made_there r/om:1.5.0)"; }
@@ -2001,6 +2010,62 @@ BX
 ) || fails=$((fails + $?))
 rm -rf /fake/bx
 status openmower_line
+# whether OpenMower's new version fits the board's firmware: the services its source names against those of the one that
+# runs. asked once for both, nothing downloaded when they differ. no telling, or the motors off for the firmware already
+# (the board has another one than the services that run): as before
+(
+  mkdir -p /fake/bx
+  cat > /fake/bx/docker << 'BX'
+#!/bin/sh
+echo "$*" >> /fake/bx/calls
+cat /fake/bx/prov 2> /dev/null
+BX
+  chmod +x /fake/bx/docker
+  # shellcheck disable=SC2030,SC2031
+  PATH=/fake/bx:$PATH
+  sha=$(printf '%040d' 1)
+  def=$(printf '%040d' 2)
+  image_of() { echo sha256:ran; }
+  fw_blocked() { [ -e /fake/bx/blocked ]; }
+  # shellcheck disable=SC2086
+  om_services() { printf '%s\n' $OS_SERVICES BmsService:9; }
+  wget() {
+    for u in "$@"; do :; done
+    echo "$u" >> /fake/bx/calls
+    case $u in
+    */repos/x/om/contents/services"?ref=$sha") echo "{\"html_url\": \"https://github.com/y/defs/tree/$def\"}" ;;
+    */y/defs/$def/*_service.json)
+      u=${u##*/}
+      for s in $OS_SERVICES; do
+        [ "$(echo "${s%Service:*}" | sed 's/\(.\)\([A-Z]\)/\1_\2/g' | tr '[:upper:]' '[:lower:]')_service.json" = "$u" ] || continue
+        v=${s#*:}
+        [ "$u" != "$(cat /fake/bx/newer 2> /dev/null)" ] || v=7
+        printf '{\n "type": "%s",\n "version": %s\n}\n' "${s%:*}" "$v"
+      done
+      ;;
+    esac
+  }
+  prov() { printf '{"linux/arm64":{"metadata":{"vcs":{"revision":"%s","source":"https://github.com/x/om"}}}}\n' "$sha" > /fake/bx/prov; }
+  prov
+  ! om_other_fw r/om:edge sha256:n1 && [ "$(get openmower_needs)" = "sha256:n1 sha256:ran no" ] || bad "firmware: the same services, but: $(get openmower_needs)"
+  echo mower_service.json > /fake/bx/newer
+  ! om_other_fw r/om:edge sha256:n1 || bad "firmware: asked again for the same version"
+  om_other_fw r/om:edge sha256:n2 && [ "$(get openmower_needs)" = "sha256:n2 sha256:ran yes" ] || bad "firmware: another service not seen: $(get openmower_needs)"
+  : > /fake/bx/calls
+  om_other_fw r/om:edge sha256:n2 && [ ! -s /fake/bx/calls ] || bad "firmware: looked up again: $(head -n2 /fake/bx/calls)"
+  : > /fake/bx/blocked
+  ! om_other_fw r/om:edge sha256:n2 && [ -z "$(get openmower_needs)" ] || bad "firmware: the board has it already, but: $(get openmower_needs)"
+  ! om_other_fw r/om:edge sha256:n5 && [ -z "$(get openmower_needs)" ] || bad "firmware: compared while the motors are off for it: $(get openmower_needs)"
+  rm /fake/bx/blocked
+  rm /fake/bx/prov
+  ! om_other_fw r/om:edge sha256:n3 && [ -z "$(get openmower_needs)" ] || bad "firmware: no telling, but: $(get openmower_needs)"
+  prov
+  om_services() { :; }
+  ! om_other_fw r/om:edge sha256:n4 && [ -z "$(get openmower_needs)" ] || bad "firmware: without the services that run: $(get openmower_needs)"
+  exit "$fails"
+) || fails=$((fails + $?))
+rm -rf /fake/bx
+status openmower_needs
 fi
 
 if [ "$only" = all ] || [ "$only" = os ]; then

@@ -187,6 +187,29 @@ const STATUS = JSON.stringify({
     const r = run("result({id: 'openmower', kind: 'openmower'})");
     if (!r || r.level !== 'warn' || !r.text.includes(want)) bad('openmower ' + why + ': ' + JSON.stringify(r));
   }
+  // a new OpenMower for other firmware: said on its card once, without a button, not counted. one that fits: as before
+  for (const [avail, state, needs, line, want] of [
+    ['yes x', '', 'sha256:n sha256:r yes', '1.5 1.6', 'OpenMower 1.6 needs'],
+    ['failed x', 'skipped_failed', 'sha256:n sha256:r yes', '- 1.6', 'OpenMower 1.6 needs'],
+    ['yes x', 'error firmware', 'sha256:n sha256:r yes', '', 'OpenMower needs'],
+    ['yes x', '', 'sha256:n sha256:r no', '1.5 1.6', ''],
+    ['yes x', '', '', '', ''],
+  ]) {
+    answer = {status: 200, text: JSON.stringify({...room, parts: [{id: 'openmower', kind: 'openmower'}], status: {...room.status, openmower_available: avail, openmower: state, openmower_needs: needs, openmower_line: line}})};
+    await run('load()');
+    const om = "{id: 'openmower', kind: 'openmower'}";
+    const card = run(`partCard(${om})`).textContent;
+    const top = run('overview()').textContent;
+    const said = /isn't compatible with the firmware/.test(card);
+    if (said !== !!want || !card.includes(want) || card.includes('Firmware update needed') !== !!want || /undefined|\{v\}|  /.test(card)) bad('firmware (' + needs + '): ' + card);
+    if (!!run(`actButton(${om})`) === !!want) bad('firmware (' + needs + '): its button ' + !want);
+    if (want && run(`result(${om})`)) bad('firmware (' + state + '): said twice');
+    if (/Update all/.test(top) === !!want || /Firmware update needed/.test(top) !== !!want) bad('firmware (' + needs + '): the top: ' + top);
+  }
+  // the way back to a version for other firmware: said, not as a failure
+  answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, openmower_available: 'yes x', openmower: 'error firmware back', openmower_needs: 'sha256:n sha256:r yes'}})};
+  await run('load()');
+  if ((run("result({id: 'openmower', kind: 'openmower'})") || {}).level !== 'warn') bad('firmware: its way back not said');
   // on MowBite OS: what it couldn't take over, before each way back that OpenMower's schedule is on again, back anyway
   // only with an emergency that stood long enough or an OS that doesn't answer
   const since = Math.floor(Date.now() / 1000) - 700;

@@ -1035,7 +1035,8 @@ seen() {
       ok=0
     fi
   done
-  if [ -n "$fw" ]; then
+  # (no answer at all: it may be waiting for a board whose firmware doesn't fit)
+  if [ -n "$fw" ] || { [ "$how" = mqtt ] && [ "$(get openmower_fw_check)" = on ] && fw_blocked; }; then
     fw_failed=1
     log "$1: the motors stay off, it needs newer firmware (openmower update-firmware)"
   fi
@@ -1450,6 +1451,55 @@ check_om_line() {
   return 0
 }
 
+# the services OpenMower's image $1 in its registry is made for, as om_services has them: from the source its provenance
+# names, the ones it can't drive without (OS_SERVICES). 1 when there's no telling
+om_made_for() {
+  local prov rev repo at s f v
+  prov=$(timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Provenance}}' 2> /dev/null)
+  rev=$(printf '%s\n' "$prov" | grep -oE '"revision": *"[0-9a-f]{40}"' | head -n1 | cut -d'"' -f4)
+  repo=$(printf '%s\n' "$prov" | grep -oE '"source": *"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"' | head -n1 | cut -d'"' -f4)
+  repo=${repo#https://github.com/}
+  [ -n "$rev" ] && [ -n "$repo" ] || return 1
+  # (a submodule: its own repository and commit)
+  at=$(wget -q -T 15 -O - "https://api.github.com/repos/${repo%.git}/contents/services?ref=$rev" 2> /dev/null |
+    grep -oE 'github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/tree/[0-9a-f]{40}' | head -n1 | cut -d/ -f2,3,5)
+  [ -n "$at" ] || return 1
+  for s in $OS_SERVICES; do
+    s=${s%%:*}
+    f=$(echo "$s" | sed 's/\([A-Z]\)/_\1/g; s/^_//' | tr '[:upper:]' '[:lower:]').json
+    v=$(wget -q -T 15 -O - "https://raw.githubusercontent.com/$at/$f" 2> /dev/null | tr -d ' \t\r\n' | sed -n "s/.*\"type\":\"$s\".*\"version\":\([0-9]*\).*/\1/p")
+    [ -n "$v" ] || return 1
+    echo "$s:$v"
+  done
+}
+# OpenMower's image $1 in its registry needs other firmware on the board than the one that runs, which has the board's
+# services. 1: it doesn't. 2: no telling, also while the motors are off for the firmware (the board has another one then)
+om_fw_differs() {
+  local need have
+  ! fw_blocked || return 2
+  have=$(om_services)
+  [ -n "$have" ] && need=$(om_made_for "$1") || return 2
+  printf '%s\n' "$need" | grep -qvxF "$have"
+}
+# the same for OpenMower's new version $1 (digest $2), looked up once for both and kept for its card. no telling: 1
+# form: status openmower_needs <digest> <id of the image that runs> yes|no
+om_other_fw() {
+  local id
+  id=$(image_of "$OM")
+  case $(get openmower_needs) in
+  "$2 $id no") return 1 ;;
+  "$2 $id yes") fw_blocked || return 0 ;;
+  esac
+  status openmower_needs
+  if om_fw_differs "$1"; then
+    status openmower_needs "$2" "$id" yes
+    return 0
+  elif [ $? -eq 1 ]; then
+    status openmower_needs "$2" "$id" no
+  fi
+  return 1
+}
+
 # what of OpenMower's new version (its id $1) is left out besides its id when it doesn't run: the digests it came with
 # from $2, the tag may have moved on since it was looked at. the registry's own ($3) last, openmower_fw goes by it: the
 # classic store lists an image's digests in no fixed order
@@ -1472,6 +1522,7 @@ check_openmower() {
     status openmower_available yes "$(get nokeep_openmower | cut -d' ' -f2)"
     status openmower_back no
     status openmower_line
+    status openmower_needs
     return
   fi
   cur=$(ref_of "$OM")
@@ -1480,7 +1531,17 @@ check_openmower() {
   available openmower "$OM" "$(repo_of "$cur"):$(om_channel)"
   # (a newer version came meanwhile: the one left out for the firmware isn't to be tried again)
   [ -n "$remote" ] && [ -n "$(get openmower_fw)" ] && [ "$(get openmower_fw)" != "$remote" ] && status openmower_fw
-  case $(get openmower_available) in yes* | switch*) check_om_line "$cur" "$(repo_of "$cur"):$(om_channel)" ;; *) status openmower_line ;; esac
+  x=$(repo_of "$cur"):$(om_channel)
+  case $(get openmower_available) in
+  yes* | switch* | failed*)
+    check_om_line "$cur" "$x"
+    om_other_fw "$x" "$remote"
+    ;;
+  *)
+    status openmower_line
+    status openmower_needs
+    ;;
+  esac
   # (the version before its last update, while its registry still has it)
   x=$(get openmower_prev)
   if [ -n "$x" ] && [ "$(repo_of "$x")" = "$(repo_of "$cur")" ] && ! known_as "$(image_of "$OM")" | grep -q "@${x#*@}" && in_registry "$x"; then
@@ -1683,6 +1744,12 @@ update_openmower() {
     rebuild_on_om "$target"
     return
   fi
+  # (asked for or not: it wouldn't get an answer from the board, and came back after minutes)
+  if om_other_fw "$target" "$remote"; then
+    log "openmower: $target needs other firmware on the board, nothing downloaded"
+    outcome openmower error firmware
+    return 0
+  fi
   if failed_has openmower "$remote"; then
     # (left out for the firmware: again when asked, after openmower update-firmware)
     if [ -n "$MANUAL" ] && [ "$(get openmower_fw)" = "$remote" ]; then
@@ -1862,6 +1929,11 @@ back_openmower() {
   if [ -z "$prev" ] || [ "$(repo_of "$prev")" != "$repo" ] || known_as "$before" | grep -q "@${prev#*@}" || ! in_registry "$prev"; then
     log "openmower: no version before to go back to"
     outcome openmower error no_back
+    return 1
+  fi
+  if om_fw_differs "$prev"; then
+    log "openmower: the version before needs other firmware on the board, nothing downloaded"
+    outcome openmower error firmware back
     return 1
   fi
   progress openmower prepare
@@ -2386,7 +2458,8 @@ OS_RETRY=30
 OM_FW_MAJOR=1
 OS_FW_LABEL=mowbite.xcore.firmware.major
 # the board's services the OS needs, with each version it takes ("<service>:<version>[,<version>] ..."): the label its
-# image says them with, and the ones of an image without it (as OpenMower has them up to 1.5)
+# image says them with, and the ones of an image without it (as OpenMower has them up to 1.5). OpenMower can't drive
+# without these either (om_made_for)
 OS_SERVICES_LABEL=mowbite.xcore.services
 OS_SERVICES="EmergencyService:2 DiffDriveService:1 MowerService:2 ImuService:1 PowerService:1 GpsService:1 InputService:1 MetaService:1"
 

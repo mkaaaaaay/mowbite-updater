@@ -144,9 +144,13 @@ line that gives it the folder.
   it, like the planner) and download the new one, only when you tap it. Until it runs the mower can't mow. If the new
   one doesn't start, the old one comes from its registry again. A download that fails is tried again every 10 minutes,
   6 times, and the card shows the command to do it by hand.
-- **Firmware:** a new OpenMower that keeps the motors off because the firmware is too old goes back to the version
-  before by itself, its card says so. Run `openmower update-firmware`, then tap "Try again". Before an update to
-  another version line (1.3 to 1.4) the card warns you.
+- **Firmware:** OpenMower and the firmware on the mower's board have to match. Before downloading a new version, the
+  updater checks which firmware it needs. If yours isn't compatible, OpenMower stays unchanged, and its card says so. To
+  update both yourself, put the mower in the dock and set `VERSION="latest"` in OpenMower's `.env`. Then run
+  `openmower pull`, `openmower start`, and `openmower update-firmware`. If you use the MowBite Planner, also set
+  `OPENMOWER_VERSION=latest` in its `.env` and rebuild it. Test the emergency stop before you mow. If the firmware can't
+  be checked in advance and the new version doesn't work with yours, the updater goes back to the previous version and
+  shows the reason.
 - **OpenMowerOS 3:** there OpenMower updates with the system (`openmower update-os`). The updater leaves OpenMower alone
   and keeps the other apps up to date.
 - **Apps built from GitHub** (like the MowBite Planner): built again when GitHub has something new. The planner follows
