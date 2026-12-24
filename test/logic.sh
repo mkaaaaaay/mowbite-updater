@@ -2017,9 +2017,11 @@ status openmower_line
   mkdir -p /fake/bx
   cat > /fake/bx/docker << 'BX'
 #!/bin/sh
+[ "$1" != exec ] || { printf 'A=1\0HARDWARE_PLATFORM=%s\0B=2\0' "$(cat /fake/bx/platform)"; exit; }
 echo "$*" >> /fake/bx/calls
 cat /fake/bx/prov 2> /dev/null
 BX
+  echo 2 > /fake/bx/platform
   chmod +x /fake/bx/docker
   # shellcheck disable=SC2030,SC2031
   PATH=/fake/bx:$PATH
@@ -2057,6 +2059,13 @@ BX
   ! om_other_fw r/om:edge sha256:n2 && [ -z "$(get openmower_needs)" ] || bad "firmware: the board has it already, but: $(get openmower_needs)"
   ! om_other_fw r/om:edge sha256:n5 && [ -z "$(get openmower_needs)" ] || bad "firmware: compared while the motors are off for it: $(get openmower_needs)"
   rm /fake/bx/blocked
+  # (v1 hardware has the same image and none of this firmware)
+  om_other_fw r/om:edge sha256:n6 || bad "firmware: v2 hardware, another service not seen"
+  echo 1 > /fake/bx/platform
+  ! om_other_fw r/om:edge sha256:n6 && [ -z "$(get openmower_needs)" ] || bad "firmware: v1 hardware, still kept from it: $(get openmower_needs)"
+  ! om_other_fw r/om:edge sha256:n7 && [ -z "$(get openmower_needs)" ] || bad "firmware: v1 hardware, but: $(get openmower_needs)"
+  ! om_fw_differs r/om:edge || bad "firmware: v1 hardware, no way back"
+  echo 2 > /fake/bx/platform
   rm /fake/bx/prov
   ! om_other_fw r/om:edge sha256:n3 && [ -z "$(get openmower_needs)" ] || bad "firmware: no telling, but: $(get openmower_needs)"
   prov

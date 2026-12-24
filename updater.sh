@@ -1472,11 +1472,15 @@ om_made_for() {
     echo "$s:$v"
   done
 }
+# OpenMower runs on v2 hardware, the one with firmware of its own on the board: v1 runs the same image. from what it was
+# started with, its legacy mode sets it only there
+om_v2() { timeout 20 docker exec "$OM" cat /proc/1/environ 2> /dev/null | tr '\0' '\n' | grep -qx 'HARDWARE_PLATFORM=2'; }
 # OpenMower's image $1 in its registry needs other firmware on the board than the one that runs, which has the board's
-# services. 1: it doesn't. 2: no telling, also while the motors are off for the firmware (the board has another one then)
+# services. 1: it doesn't. 2: no telling, also on v1 hardware and while the motors are off for the firmware (the board has
+# another one then)
 om_fw_differs() {
   local need have
-  ! fw_blocked || return 2
+  om_v2 && ! fw_blocked || return 2
   have=$(om_services)
   [ -n "$have" ] && need=$(om_made_for "$1") || return 2
   printf '%s\n' "$need" | grep -qvxF "$have"
@@ -1488,7 +1492,7 @@ om_other_fw() {
   id=$(image_of "$OM")
   case $(get openmower_needs) in
   "$2 $id no") return 1 ;;
-  "$2 $id yes") fw_blocked || return 0 ;;
+  "$2 $id yes") om_v2 && ! fw_blocked && return 0 ;;
   esac
   status openmower_needs
   if om_fw_differs "$1"; then
