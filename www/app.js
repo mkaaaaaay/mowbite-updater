@@ -393,9 +393,9 @@ const DE = {
   'back on OpenMower, with its own map from before the switch': 'zurück auf OpenMower, mit seiner eigenen Karte von vor dem Wechsel',
   "nothing done: it isn't possible right now": 'nicht gemacht: Das geht gerade nicht',
   "nothing done: MowBite's schedule couldn't be held": 'nicht gemacht: Der Zeitplan von MowBite ließ sich nicht anhalten',
-  "nothing done: the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked":
+  "nothing done: the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked":
     'nicht gemacht: Die Firmware auf der Platine des Mähers passt nicht zu dieser Version von MowBite OS, oder sie ließ sich nicht prüfen',
-  "the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked":
+  "the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked":
     'die Firmware auf der Platine des Mähers passt nicht zu dieser Version von MowBite OS, oder sie ließ sich nicht prüfen',
   "not done: the battery is under {min} %. Tap again once it's charged.": 'nicht gemacht: Der Akku hat weniger als {min} %. Noch einmal tippen, wenn er geladen ist.',
   'the battery was under {min} %': 'der Akku hatte weniger als {min} %',
@@ -1466,7 +1466,7 @@ const OS_NOT = {
   pending: 'something else has to be finished first (an update, data put back, a calibration or sound settings)',
   stack: "there's a MowBite OS on the mower already that the updater didn't set up, it leaves that alone",
   prev: "there's no room for both, and OpenMower's version couldn't be downloaded again for the way back",
-  firmware: "the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked",
+  firmware: "the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked",
   model: "MowBite OS has nothing for this mower yet, or its model isn't picked in MowBite",
 };
 // why MowBite OS was given up and OpenMower runs again (os "rolled_back <why>")
@@ -1485,7 +1485,7 @@ const OS_WHY = {
 const OS_ERRORS = {
   offer: "nothing done: it isn't possible right now",
   hold: "nothing done: MowBite's schedule couldn't be held",
-  firmware: "nothing done: the firmware on the mower's board doesn't fit this version of MowBite OS, or it couldn't be checked",
+  firmware: "nothing done: the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked",
   keep: "nothing done: OpenMower's data couldn't be kept first",
   pull: "nothing done: MowBite OS couldn't be downloaded. Does the mower have internet?",
   files: 'nothing done: this version of MowBite OS has no setup for this mower',
