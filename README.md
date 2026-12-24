@@ -214,8 +214,9 @@ without a crash.
   MowBite's version when it runs on the mower. Nothing else, no map, no place, no login. The counter keeps no IP
   addresses, only the last report of each id with its day and the country it came from. Turn it off on its page, in
   MowBite's settings or with `count 0` (see the interface below), the id is deleted then. A new one waits 25 minutes
-  first. On MowBite OS the OS counts itself, the updater doesn't. Turned off it stays off through the switch to MowBite
-  OS and back.
+  first. On MowBite OS the OS counts itself, the updater doesn't. If counting is turned off on MowBite OS, it stays off
+  when you switch back to OpenMower. If it's turned off in the updater, that setting is passed on to MowBite OS during
+  the switch, but only a newer version of the OS will use it.
 - **One updater per mower:** a second one on the same Docker waits until the first one is gone.
 - **Your stacks folder:** it works on the stacks in `/opt/stacks` (Dockge's folder). If yours are somewhere else, change
   both sides of that line in `compose.yaml`.
