@@ -1660,7 +1660,7 @@ nokeep
 nk_fresh
 : > /fake/rm_fail_om
 (
-  restart() { [ "$1" != planner ] && compose 1 "$(box "$1")" up -d svc; }
+  start_part() { [ "$1" != planner ] && compose 1 "$(box "$1")" up -d svc; }
   nokeep
 )
 find_parts
@@ -2425,6 +2425,8 @@ if on firmware; then
     nkfw_fresh
     run nokeep_both openmower
     [ "$(get openmower)" = "error fw_board" ] && old_runs && nk_clean && ! called '^rmi r/\|^flash\|^pull' || bad "both, no copy: the board not found: $(nk_is)"
+    # (OpenMower not waited for before the planner is there again)
+    [ "$(cat /fake/up)" -lt 120 ] || bad "both, no copy: the board not found, $(cat /fake/up) s until all ran again"
     exit "$fails"
   ) || fails=$((fails + $?))
   # the download fails: the board has its firmware, on with the next try

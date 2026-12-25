@@ -433,7 +433,7 @@ find_parts() {
   # (left by a stop right before such an update started)
   if ! nokeep_busy; then
     status nokeep_holders
-    status nokeep_fw
+    [ -z "$(get nokeep_fw)" ] || status nokeep_fw
     [ -n "$(get pending_openmower)" ] || status openmower_fw_check
   fi
   if { exists "$OM" || gone "$OM"; } && in_compose "$OM"; then
@@ -2328,8 +2328,9 @@ back_openmower() {
 # --- OpenMower without a copy ---
 
 # OpenMower's new version ($1) without room next to the one that runs ($2, under its tag $3 from repository $4): whether
-# that one can go first, for its card. nk_prev its way back, nk_holders the images with a layer of it the new one hasn't,
-# nk_parts and nk_wants the builds on them ("<part> <commit> <name> <how>" a line). $5: the firmwares that go with it
+# that one can go first, for its card (its layers in $STATE/layers by then). nk_prev its way back, nk_holders the images
+# with a layer of it the new one hasn't, nk_parts and nk_wants the builds on them ("<part> <commit> <name> <how>" a
+# line). $5: the firmwares that go with it
 # form: status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or -> [<the new firmware> <the one put on when it goes back>]
 # form: status openmower_nokeep no prev|env|registry|holders|room <MB needed> <MB there>|box <container>|base <part>|github <part>
 nokeep_look() {
@@ -2340,7 +2341,6 @@ nokeep_look() {
   nk_prev=$(prev_of "$before" "$repo")
   if [ -z "$nk_prev" ] || ! in_registry "$nk_prev"; then status openmower_nokeep no prev; return 1; fi
   if [ "$repo:${ref##*:}" != "$ref" ] || [ "$(om_version)" != "${ref##*:}" ]; then status openmower_nokeep no env; return 1; fi
-  layers "$target" > "$STATE/layers"
   new=" $(diff_ids "$target" | tr '\n' ' ')"
   if [ ! -s "$STATE/layers" ] || [ "$new" = " " ]; then status openmower_nokeep no registry; return 1; fi
   only=$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$before" 2>/dev/null |
@@ -2534,15 +2534,19 @@ nokeep_rm() {
 }
 # the containers removed so far made again on the images they ran on, started when they ran, the notes gone
 nokeep_undo() {
-  local p c
+  local p c back=''
   for p in openmower $(noted); do
     c=$(get "gone_$p" | cut -d' ' -f1)
     [ -n "$c" ] && ! exists "$c" || continue
     if [ "$(get "gone_$p" | cut -d' ' -f3)" = stopped ]; then
       compose $T_UP "$c" up --no-start --no-deps --no-build --pull never "$(service "$c")" >> "$LOG" 2>&1
     else
-      { [ "$p" != openmower ] || [ -n "$held" ] || hold openmower; } && restart "$p" "$(id_of "$(ref_of "$c")")"
+      { [ "$p" != openmower ] || [ -n "$held" ] || hold openmower; } && start_part "$p" && back="$back $p"
     fi || log "$p: $c couldn't be made again"
+  done
+  # (looked at once all are started: with OM_PLANNER=external OpenMower doesn't answer without the planner)
+  for p in $back; do
+    seen "$p" "$(id_of "$(ref_of "$(box "$p")")")" || log "$p: started again, but not seen running"
   done
   # (the note of one that isn't there stays: its card and its update know it by that)
   for p in $(noted); do exists "$(get "gone_$p" | cut -d' ' -f1)" && status "gone_$p"; done
