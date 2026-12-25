@@ -1331,6 +1331,46 @@ status planner_built "$C1"
 status planner_release v0.9.0
 update_build planner
 [ "$(get planner | cut -d' ' -f1)" != stable_older ] || bad "build: an older release kept from a newer stable: $(get planner)"
+# OpenMower on a release with edge picked: an edge made before it isn't a new version, left out before or not. a newer one is
+(
+  made_here() { echo 2026-12-14T21:51:31; }
+  made_there() { cat /fake/there; }
+  om_other_fw() { return 1; }
+  on_release() {
+    nk_fresh
+    echo r/om:1.6.0 > /fake/c/om/ref
+    echo "r/om:1.6.0 sha256:om r/om@sha256:dom" >> /fake/refs
+    printf 'VERSION="1.6.0"\n' > /stk/.env
+    echo 'openmower edge' > "$CONF"
+    : > /fake/calls
+  }
+  echo 2026-12-14T20:48:43 > /fake/there
+  for left in '' "sha256:dnew sha256:dnew"; do
+    on_release
+    status openmower_failed ${left:+"$left"}
+    WHY=night MANUAL='' update_openmower
+    [ "$(get openmower)" = current ] && [ "$(get openmower_available)" = "no r/om:edge" ] && ! called '^compose' && [ "$(om_version)" = 1.6.0 ] ||
+      bad "edge older than the release that runs (left out: ${left:-no}), but: $(get openmower), $(get openmower_available)"
+    outcome openmower skipped_failed
+    check_part openmower
+    [ "$(get openmower_available)" = "no r/om:edge" ] && [ -z "$(get openmower)" ] && [ -z "$(get openmower_at)" ] ||
+      bad "edge older than the release that runs (left out: ${left:-no}), its card: $(get openmower_available), $(get openmower)"
+  done
+  for t in 2026-12-20T08:00:00 ''; do
+    echo "$t" > /fake/there
+    on_release
+    check_part openmower
+    [ "$(get openmower_available)" = "switch r/om:edge" ] || bad "edge made '$t' not offered: $(get openmower_available)"
+    status openmower_failed sha256:dnew sha256:dnew
+    status openmower skipped_failed
+    status openmower_at 1798167765
+    check_part openmower
+    [ "$(get openmower_available)" = "failed r/om:edge" ] && [ "$(get openmower)" = skipped_failed ] ||
+      bad "edge made '$t' and left out, but: $(get openmower_available), $(get openmower)"
+  done
+  rm -f "$CONF" /fake/there
+  exit "$fails"
+) || fails=$((fails + $?))
 # what came of a part goes once its image was made later, by hand. not while it's still to be seen running
 (
   made_here() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S; }

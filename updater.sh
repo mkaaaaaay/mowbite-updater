@@ -1511,6 +1511,11 @@ om_other_fw() {
 # classic store lists an image's digests in no fixed order
 om_digests() { digests_in "$1" "$2" | tr ' ' '\n' | awk -v r="$3" 'NF && $0 != r {printf "%s%s", s, $0; s = " "} END {if (r != "") printf "%s%s", s, r}'; }
 
+# OpenMower runs a release and edge ($1) was made before it: nothing newer there, it stays until a newer edge
+om_behind() {
+  [ "${1##*:}" = edge ] && [ "$(ref_of "$OM")" != "$1" ] && made_before "$(made_there "$1")" "$(made_here "$(image_of "$OM")")"
+}
+
 check_openmower() {
   local cur x
   if [ "$(kind openmower)" = os ]; then
@@ -1538,6 +1543,9 @@ check_openmower() {
   # (a newer version came meanwhile: the one left out for the firmware isn't to be tried again)
   [ -n "$remote" ] && [ -n "$(get openmower_fw)" ] && [ "$(get openmower_fw)" != "$remote" ] && status openmower_fw
   x=$(repo_of "$cur"):$(om_channel)
+  case $(get openmower_available) in
+  switch* | failed*) ! om_behind "$x" || status openmower_available no "$x" ;;
+  esac
   case $(get openmower_available) in
   yes* | switch* | failed*)
     check_om_line "$cur" "$x"
@@ -1749,6 +1757,12 @@ update_openmower() {
     # (what's built on it and didn't get to it after its update)
     rebuild_on_om "$target"
     return
+  fi
+  if om_behind "$target"; then
+    log "openmower: $target is older than ${ref##*:} that runs, it stays as it is"
+    outcome openmower current
+    status openmower_available no "$target"
+    return 0
   fi
   # (asked for or not: it wouldn't get an answer from the board, and came back after minutes)
   if om_other_fw "$target" "$remote"; then
