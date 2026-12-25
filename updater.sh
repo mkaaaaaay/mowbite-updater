@@ -1422,6 +1422,8 @@ om_saved_back() {
 # this machine's platform (each platform's is built at its own time)
 made_here() { docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | cut -c1-19; }
 made_there() { there_json "$1" Created | tr -d '"' | grep -x '[0-9T:.Z+-]*' | cut -c1-19; }
+# whether the image of time $1 was made before that of $2, not when either isn't known
+made_before() { [ -n "$1" ] && [ -n "$2" ] && awk -v a="$1" -v b="$2" 'BEGIN {exit !(a "" < b "")}'; }
 # OpenMower's last three version lines (major.minor) from its releases on github (their feed, no api limit; OM_RELEASES
 # another), each with when the image of its first release was made: "<line> <time>" a line, oldest first
 om_lines() {
@@ -4249,6 +4251,16 @@ check_local() {
   status "$1_available" no local
 }
 
+# what came of part $1 last is about another image than the one that runs (made since, by hand), or about a version left
+# out that isn't its newest any more: gone from its card
+outcome_old() {
+  local at
+  [ -z "$(get "pending_$1")" ] || return 1
+  case "$(get "$1") $(get "$1_available")" in "skipped_failed no"* | "skipped_failed yes"* | "skipped_failed switch"*) return 0 ;; esac
+  at=$(get "$1_at")
+  case $at in "" | *[!0-9]*) return 1 ;; esac
+  made_before "$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%S)" "$(made_here "$(image_of "$(box "$1")")")"
+}
 check_part() {
   case $(kind "$1") in
   openmower | os) check_openmower ;;
@@ -4256,6 +4268,10 @@ check_part() {
   build) check_build "$1" ;;
   local) check_local "$1" ;;
   esac
+  if outcome_old "$1"; then
+    status "$1"
+    status "$1_at"
+  fi
 }
 update_part() {
   local rc

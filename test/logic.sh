@@ -1331,6 +1331,28 @@ status planner_built "$C1"
 status planner_release v0.9.0
 update_build planner
 [ "$(get planner | cut -d' ' -f1)" != stable_older ] || bad "build: an older release kept from a newer stable: $(get planner)"
+# what came of a part goes once its image was made later, by hand. not while it's still to be seen running
+(
+  made_here() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S; }
+  image_of() { cat /fake/made; }
+  check_build() { :; }
+  nk_fresh
+  for t in 1000 3000; do
+    status planner nospace 5588 1684
+    status planner_at 2000
+    echo $t > /fake/made
+    status pending_planner x
+    check_part planner
+    [ -n "$(get planner)" ] || bad "outcome gone while the planner is still to be seen running"
+    status pending_planner
+    check_part planner
+    echo "$t $(get planner) $(get planner_at)"
+  done > /fake/said
+  [ "$(cat /fake/said)" = "1000 nospace 5588 1684 2000
+3000  " ] || bad "outcome of an image made before or after: $(tr '\n' '|' < /fake/said)"
+  rm -f /fake/made /fake/said
+  exit "$fails"
+) || fails=$((fails + $?))
 # the schedule that can't be held: asked before it builds, not built for nothing
 nk_fresh
 status planner_built 2222222222222222222222222222222222222222
