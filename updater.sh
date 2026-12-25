@@ -1617,20 +1617,52 @@ fw_done() {
   rm -rf "$STATE/fw"
   docker rmi "$FW_BOOT" > /dev/null 2>&1
 }
-# firmware $1 sent to the board, OpenMower stopped. sent isn't running yet: the board checks it after, seen says it.
-# 1 when it failed, 2 when the board never got any of it
+# the board's firmware runs, asked the way the tool looks for it (FW_ASK, on the same interface): its bootloader answers
+# without application-mode, a while after each start too
+FW_ASK='
+import fcntl, socket, struct, sys, time
+u, a = socket.SOCK_DGRAM, socket.AF_INET
+tx, rx = socket.socket(a, u), socket.socket(a, u)
+ip = socket.inet_ntoa(fcntl.ioctl(tx.fileno(), 0x8915, struct.pack("256s", b"eth0"))[20:24])
+for s in tx, rx:
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+tx.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+tx.bind((ip, 8007))
+rx.bind(("0.0.0.0", 8007))
+rx.settimeout(1)
+end = time.time() + 40
+while time.time() < end:
+    tx.sendto(b"DISCOVER_REQUEST", ("<broadcast>", 8007))
+    try:
+        while True:
+            if rx.recvfrom(1024)[0].strip().endswith(b"application-mode"): sys.exit(0)
+    except socket.timeout: pass
+sys.exit(1)'
+# the tool with $1... on the host's network, gone after its time whatever it does
+fw_tool() {
+  local rc
+  docker rm -f "$FW_BOX" > /dev/null 2>&1
+  timeout $T_FW docker run --rm --name "$FW_BOX" --network host -v "$STATE/fw:/workdir:ro" "$@" 2>&1 < /dev/null
+  rc=$?
+  docker rm -f "$FW_BOX" > /dev/null 2>&1
+  return $rc
+}
+# firmware $1 sent to the board, OpenMower stopped, and running there. (the tool says 0 for one cut short too.) 1 when it
+# failed, 2 when the board never got any of it
 fw_send() {
   local n=1 rc sent=
   while :; do
     progress openmower firmware
     hold_on
     log "openmower: firmware $1 onto the board (try $n of $FW_TRIES)"
-    docker rm -f "$FW_BOX" > /dev/null 2>&1
-    timeout $T_FW docker run --rm --name "$FW_BOX" --network host -v "$STATE/fw:/workdir:ro" "$FW_BOOT" -i eth0 upload "/workdir/$1.bin" > "$STATE/fw/said" 2>&1 < /dev/null
+    fw_tool "$FW_BOOT" -i eth0 upload "/workdir/$1.bin" > "$STATE/fw/said"
     rc=$?
-    docker rm -f "$FW_BOX" > /dev/null 2>&1
     tr '\r' '\n' < "$STATE/fw/said" | grep -v '%|\|^Timeout\|^$' >> "$LOG"
-    [ $rc -ne 0 ] || return 0
+    if [ $rc -eq 0 ]; then
+      fw_tool --entrypoint python "$FW_BOOT" -c "$FW_ASK" >> "$LOG" && return 0
+      log "openmower: all of the firmware sent, but it doesn't run"
+    fi
     ! grep -q '^Sent SHA256' "$STATE/fw/said" || sent=1
     [ $n -lt $FW_TRIES ] || break
     n=$((n + 1))

@@ -104,14 +104,14 @@ image)
 run)
   # (firmware onto the board: how each try ends in flash, a line each. 1: stopped in the middle, 2: no board found, 3: all
   # of it sent, but it doesn't run)
-  case "$*" in *" upload "*)
+  case "$*" in *"--entrypoint python"*) [ "$(cat $F/board)" != none ]; exit ;; *" upload "*)
     for f; do :; done
     echo "flash ${f##*/} om $(cat $F/c/om/status) pl $(cat $F/c/pl/status 2> /dev/null)" >> $F/calls
     rc=$(sed -n 1p $F/flash 2> /dev/null)
     sed -i 1d $F/flash 2> /dev/null
     case ${rc:-0} in
     0) f=${f##*/} && echo "${f%.bin}" > $F/board ;;
-    3) echo none > $F/board && exit 0 ;;
+    3) echo none > $F/board && echo "Sent SHA256 to board" && exit 0 ;;
     1) echo none > $F/board && echo "Sent SHA256 to board" && exit 4 ;;
     *) echo "No boards found" && exit 2 ;;
     esac
@@ -2238,7 +2238,19 @@ status openmower_line
   fw_fresh
   echo 3 > /fake/flash
   update_openmower
-  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: the board silent after it: $(now_is)"
+  new_runs && clean && [ "$(grep -c '^flash v1.6.1' /fake/calls)" = 2 ] || bad "both: sent, but not running, again: $(now_is)"
+  fw_fresh
+  printf '3\n3\n3\n' > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: sent, but never running: $(now_is)"
+  (
+    board_on() { [ "$(id om)" = sha256:om ]; }
+    fw_blocked() { return 2; }
+    fw_fresh
+    update_openmower
+    [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: OpenMower without an answer from the board: $(now_is)"
+    exit "$fails"
+  ) || fails=$((fails + $?))
   (
     fits() { [ "$(id om):$(cat /fake/board)" = sha256:om:v1.5.0 ]; }
     fw_fresh

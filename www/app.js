@@ -99,6 +99,7 @@ const DE = {
   'Installing the firmware': 'Firmware wird aufgespielt',
   'Installing the previous firmware': 'Vorige Firmware wird aufgespielt',
   'Firmware installed': 'Firmware aufgespielt',
+  "Don't switch the mower off now.": 'Schalte den Mäher jetzt nicht aus.',
   'updated to {v} with firmware {fw}': 'aktualisiert auf {v} mit Firmware {fw}',
   "Updating OpenMower and the firmware didn't work. The previous version is running again with matching firmware.":
     'Das Update von OpenMower und Firmware hat nicht geklappt. Die vorige Version läuft wieder, mit passender Firmware.',
@@ -1692,7 +1693,7 @@ function partCard(p) {
   const os = p.kind === 'openmower' && osRun();
   if (os) return osRunCard(os);
   const run = runOf(id);
-  if (run) return runCard(p, run, failedHere(id));
+  if (run) return runCard(p, run, run.step === 'firmware' && h('p', {class: 'warn'}, tr("Don't switch the mower off now.")), failedHere(id));
   const fixed = p.kind === 'local' || p.kind === 'os';
   // (left alone next to MowBite OS: nothing to update or put back until OpenMower is back)
   const parked = osParked(p);
