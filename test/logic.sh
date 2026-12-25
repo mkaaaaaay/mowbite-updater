@@ -1400,6 +1400,30 @@ update_build planner
   rm -f "$CONF" /fake/there
   exit "$fails"
 ) || fails=$((fails + $?))
+# when an image was made, in UTC: one built here has the time of docker's zone. what came of its build stays
+(
+  image_of() { echo sha256:x; }
+  check_build() { :; }
+  nk_fresh
+  while read -r t want; do
+    docker() { echo "$t"; }
+    [ "$(made_here x)" = "$want" ] || bad "made at $t: $(made_here x)"
+  done << EOF
+2026-12-23T14:10:46.906823692+01:00 2026-12-23T13:10:46
+2026-07-01T00:08:09+08:00 2026-06-30T16:08:09
+2026-12-31T21:45:00.1-05:30 2027-01-01T03:15:00
+2026-12-14T21:51:31.960170858Z 2026-12-14T21:51:31
+2026-12-14T21:51:31Z 2026-12-14T21:51:31
+EOF
+  docker() { :; }
+  [ -z "$(made_here x)" ] || bad "made at no time: $(made_here x)"
+  docker() { echo 2026-12-23T14:10:46.9+01:00; }
+  status planner updated 1798031470 v0.2.0
+  status planner_at 1798031470
+  check_part planner
+  [ -n "$(get planner)" ] || bad "a build's outcome gone, its image made in docker's zone"
+  exit "$fails"
+) || fails=$((fails + $?))
 # what came of a part goes once its image was made later, by hand. not while it's still to be seen running
 (
   made_here() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S; }
@@ -2096,7 +2120,7 @@ chmod +x /fake/bx/docker
 case "$*" in *linux/*) exit 1 ;; esac
 echo '"2026-12-20T12:30:10.680313998+01:00"'
 BX
-  [ "$(made_there r/om:f1)" = 2026-12-20T12:30:10 ] || bad "the time of an image for one platform with an offset: $(made_there r/om:f1)"
+  [ "$(made_there r/om:f1)" = 2026-12-20T11:30:10 ] || bad "the time of an image for one platform with an offset: $(made_there r/om:f1)"
   exit "$fails"
 ) || fails=$((fails + $?))
 rm -rf /fake/bx

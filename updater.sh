@@ -1422,8 +1422,16 @@ om_saved_back() {
 
 # when an image was made, to the second (utc, 2026-08-31T13:23:38: compared as text): one here, one in its registry for
 # this machine's platform (each platform's is built at its own time)
-made_here() { docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | cut -c1-19; }
-made_there() { there_json "$1" Created | tr -d '"' | grep -x '[0-9T:.Z+-]*' | cut -c1-19; }
+made_here() { utc "$(docker image inspect -f '{{.Created}}' "$1" 2>/dev/null)"; }
+made_there() { utc "$(there_json "$1" Created | tr -d '"' | grep -x '[0-9T:.Z+-]*')"; }
+# docker's time $1 to the second in UTC: an image built here has the time of docker's own zone (...T14:10:46.9+01:00)
+utc() {
+  local t off
+  t=$(printf '%s\n' "$1" | cut -c1-19)
+  off=$(printf '%s\n' "$1" | sed -n 's/^.*:.*\([+-]\)\([0-9][0-9]\):\([0-9][0-9]\)$/\1 \2 \3/p' | awk '{print ($1 $2) * 3600 + ($1 $3) * 60}')
+  [ -z "$off" ] || t=$(date -u -d "@$(($(date -u -d "$(echo "$t" | tr T ' ')" +%s) - off))" +%Y-%m-%dT%H:%M:%S)
+  printf '%s\n' "$t"
+}
 # whether the image of time $1 was made before that of $2, not when either isn't known
 made_before() { [ -n "$1" ] && [ -n "$2" ] && awk -v a="$1" -v b="$2" 'BEGIN {exit !(a "" < b "")}'; }
 # OpenMower's last three version lines (major.minor) from its releases on github (their feed, no api limit; OM_RELEASES
