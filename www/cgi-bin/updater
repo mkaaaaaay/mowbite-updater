@@ -144,6 +144,9 @@ POST)
   now) request "now all" ;;
   now=* | back=*) is_part "$p" && request "${QUERY_STRING%%=*} $p" ;;
   nokeep=*) is_part "$p" && [ "$(kind "$p")" = openmower ] && [ "$(get "${p}_nokeep" | cut -d' ' -f1)" = yes ] && request "nokeep $p" ;;
+  # OpenMower with the board's firmware, only while offered. the firmware once more after a way back that failed
+  both=*) is_part "$p" && [ "$(kind "$p")" = openmower ] && [ -n "$(get "${p}_both")" ] && request "both $p" ;;
+  fw=*) is_part "$p" && [ "$(kind "$p")" = openmower ] && [ -n "$(get "${p}_fw_put")" ] && [ -z "$(get "pending_$p")" ] && request "fw $p" ;;
   check) request check ;;
   switch=os) [ "$(get os_switch | cut -d' ' -f1)" = yes ] && request "switch os" ;;
   switch=openmower)

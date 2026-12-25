@@ -102,6 +102,22 @@ image)
   esac
   ;;
 run)
+  # (firmware onto the board: how each try ends in flash, a line each. 1: stopped in the middle, 2: no board found, 3: all
+  # of it sent, but it doesn't run)
+  case "$*" in *" upload "*)
+    for f; do :; done
+    echo "flash ${f##*/} om $(cat $F/c/om/status) pl $(cat $F/c/pl/status 2> /dev/null)" >> $F/calls
+    rc=$(sed -n 1p $F/flash 2> /dev/null)
+    sed -i 1d $F/flash 2> /dev/null
+    case ${rc:-0} in
+    0) f=${f##*/} && echo "${f%.bin}" > $F/board ;;
+    3) echo none > $F/board && exit 0 ;;
+    1) echo none > $F/board && echo "Sent SHA256 to board" && exit 4 ;;
+    *) echo "No boards found" && exit 2 ;;
+    esac
+    exit
+    ;;
+  esac
   # (data.sh or calib.sh in a helper: its mounts linked where it looks)
   while [ $# -gt 0 ] && [ "$1" != /data.sh ] && [ "$1" != /calib.sh ]; do
     case $1 in -v) case $2 in *:/s:*) ln -sfn "${2%%:/s:*}" /s ;; *:/o) ln -sfn "${2%:/o}" /o ;; *:/b:ro) ln -sfn "${2%:/b:ro}" /b ;; *:/p) ln -sfn "${2%:/p}" /p ;; esac ;; esac
@@ -115,7 +131,8 @@ run)
   ;;
 stop)
   echo "journal $(sed -n 's/^data_put //p' /st/status)" >> $F/calls
-  echo exited > "$F/c/$2/status"
+  for n; do :; done
+  echo exited > "$F/c/$n/status"
   ;;
 tag)
   # (a tag moves: the image it named before keeps its others)
@@ -2125,6 +2142,217 @@ BX
 ) || fails=$((fails + $?))
 rm -rf /fake/bx
 status openmower_line
+# OpenMower with the board's firmware, asked for: both loaded first, OpenMower and the planner stopped, the firmware on,
+# both started, and seen with the board answering. else both back. never by itself
+(
+  real
+  # (the planner's look as above, OpenMower's as the updater does it)
+  eval "$(sed -n '/^seen() {/,/^}/p' /r/updater.sh | sed '1s/seen/om_seen/')"
+  seen() {
+    if [ "$1" = openmower ]; then om_seen "$@"; else [ "$(id pl)" = "$2" ] && running pl && running om; fi
+  }
+  sleep() { :; }
+  up() { n=$(($(cat /fake/up) + 5)) && echo "$n" > /fake/up && echo "$n"; }
+  # (sha256:new runs with v1.6.1 on the board, the one before with v1.5.0)
+  fits() { case $(id om):$(cat /fake/board) in sha256:new:v1.6.1 | sha256:om:v1.5.0) return 0 ;; esac; return 1; }
+  mower() { if ! running om || { [ -e /fake/external ] && ! running pl; }; then echo "0 unknown"; elif fits; then cat /fake/mower; else echo "0 IDLE"; fi; }
+  board_on() { running om && [ "$(cat /fake/board)" != none ]; }
+  fw_blocked() { [ "$(cat /fake/board)" != none ] || return 2; ! fits; }
+  om_other_fw() { [ "$(cat /fake/board)" = v1.5.0 ]; }
+  fw_pick() { [ ! -e /fake/fw_none ] && echo v1.6.1 v1.5.0; }
+  fw_load() {
+    echo "load $*" >> /fake/calls
+    [ ! -e /fake/fw_away ] || return 1
+    mkdir -p "$STATE/fw" && for t; do echo "$t" > "$STATE/fw/$t.bin"; done
+  }
+  fw_fresh() {
+    pf_fresh
+    echo 0 > /fake/up
+    echo v1.5.0 > /fake/board
+    : > /fake/flash
+    rm -f /fake/fw_none /fake/fw_away
+    BOTH=1 fw_next=
+  }
+  clean() { ! grep -q '^pending_\|^changed_\|^openmower_fw_put' /st/status && [ ! -e /st/fw ]; }
+  old_runs() { [ "$(id om)" = sha256:om ] && running om && [ "$(id pl)" = sha256:pl ] && running pl && [ "$(cat /fake/board)" = v1.5.0 ]; }
+  new_runs() { [ "$(id om)" = sha256:new ] && running om && [ "$(id pl)" = sha256:b1 ] && running pl && [ "$(cat /fake/board)" = v1.6.1 ]; }
+  now_is() { echo "$(get openmower), runs $(id om) $(id pl), board $(cat /fake/board), $(grep '^flash\|^load\|^stop\|^compose' /fake/calls | tr '\n' '|')"; }
+
+  fw_fresh
+  update_openmower
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && clean || bad "both: not updated: $(now_is)"
+  [ "$(grep '^flash' /fake/calls)" = "flash v1.6.1.bin om exited pl exited" ] && [ "$(first '^load v1.6.1 v1.5.0')" -lt "$(first '^stop')" ] &&
+    [ "$(first 'compose pl .* build svc')" -lt "$(first '^stop')" ] && [ "$(first '^hold')" -lt "$(first '^stop')" ] && [ "$(first '^flash')" -lt "$(first 'compose om up -d')" ] ||
+    bad "both: not in its order: $(now_is)"
+  # (not asked for with its firmware: as before)
+  for w in night request; do
+    fw_fresh
+    BOTH='' WHY=$w update_openmower
+    [ "$(get openmower)" = "error firmware" ] && ! called '^flash\|^stop\|^load' && old_runs || bad "both: $w without asking for it: $(now_is)"
+  done
+  # (left out before: again when asked)
+  fw_fresh
+  status openmower_failed sha256:new sha256:dnew
+  update_openmower
+  new_runs || bad "both: one left out before, asked for: $(now_is)"
+  # nothing stopped without all of it there, or with the mower out of the dock last
+  fw_fresh
+  : > /fake/fw_none
+  update_openmower
+  [ "$(get openmower)" = "error fw_none" ] && ! called '^stop\|^compose' && clean && old_runs || bad "both: no firmware known: $(now_is)"
+  fw_fresh
+  : > /fake/fw_away
+  update_openmower
+  [ "$(get openmower)" = "error fw_load" ] && ! called '^stop\|^compose' && clean && old_runs || bad "both: a firmware not loaded: $(now_is)"
+  fw_fresh
+  echo 100 > /fake/free
+  update_openmower
+  [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ -z "$(get openmower_nokeep)" ] && ! called '^stop\|^compose\|^load' && old_runs || bad "both: no room: $(now_is)"
+  # shellcheck disable=SC2030
+  (
+    keep_data() { echo "0 IDLE" > /fake/mower; }
+    fw_fresh
+    update_openmower
+    ! called '^stop\|^flash' && clean && old_runs || bad "both: out of the dock last: $(now_is)"
+    exit "$fails"
+  ) || fails=$((fails + $?))
+  # a try that fails: again, and none after three. the board not found keeps its firmware
+  fw_fresh
+  printf '1\n1\n' > /fake/flash
+  update_openmower
+  new_runs && clean && [ "$(grep -c '^flash v1.6.1' /fake/calls)" = 3 ] || bad "both: the third try: $(now_is)"
+  fw_fresh
+  printf '2\n2\n2\n' > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean && [ "$(grep -c '^flash' /fake/calls)" = 3 ] || bad "both: no board found: $(now_is)"
+  fw_fresh
+  printf '1\n1\n1\n' > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean && [ "$(grep -c '^flash v1.5.0' /fake/calls)" = 1 ] || bad "both: its firmware never on: $(now_is)"
+  # (found once and cut short, not found after: the board has none)
+  fw_fresh
+  printf '1\n2\n2\n' > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: cut short, then no board found: $(now_is)"
+  # sent, but the board doesn't run it, or OpenMower doesn't: both back
+  fw_fresh
+  echo 3 > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: the board silent after it: $(now_is)"
+  (
+    fits() { [ "$(id om):$(cat /fake/board)" = sha256:om:v1.5.0 ]; }
+    fw_fresh
+    update_openmower
+    [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean && [ -z "$(get openmower_fw)" ] || bad "both: the new one doesn't run: $(now_is)"
+    exit "$fails"
+  ) || fails=$((fails + $?))
+  # the way back fails too: noted for its card, no update until it's on again by hand
+  fw_fresh
+  printf '1\n1\n1\n1\n1\n1\n' > /fake/flash
+  update_openmower
+  [ "$(get openmower)" = "error fw" ] && [ "$(get openmower_fw_put)" = "old v1.6.1 v1.5.0" ] && [ "$(id om)" = sha256:om ] && [ -z "$(get pending_openmower)" ] && ! fw_due ||
+    bad "both: neither firmware on: $(now_is), $(get openmower_fw_put)"
+  : > /fake/calls
+  update_openmower
+  ! called '^stop\|^compose\|^flash' || bad "both: updated with no firmware on the board: $(now_is)"
+  printf '1\n1\n1\n' > /fake/flash
+  fw_again
+  [ "$(get openmower)" = "error fw" ] && [ -n "$(get openmower_fw_put)" ] || bad "both: by hand, failed: $(now_is)"
+  fw_found
+  [ -n "$(get openmower_fw_put)" ] || bad "both: no firmware on the board, but taken for one"
+  rm -rf /st/fw
+  fw_again
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean && called '^load v1.5.0$' || bad "both: by hand: $(now_is)"
+  : > /fake/calls
+  fw_again
+  ! called '^stop\|^flash' || bad "both: by hand with nothing to do: $(now_is)"
+  # (put on in a terminal: seen at the next look)
+  fw_fresh
+  status openmower_fw_put old v1.6.1 v1.5.0
+  outcome openmower error fw
+  fw_found
+  [ "$(get openmower)" = "rolled_back both" ] && clean || bad "both: put on in a terminal, but: $(now_is), $(get openmower_fw_put)"
+  # the power gone in the middle, on the way there and on the way back: on from there, the mower isn't in the dock for anyone
+  half() {
+    fw_fresh
+    fw_send() { echo cut; exit 9; }
+    (update_openmower) > /dev/null
+    eval "$(sed -n '/^fw_send() {/,/^}/p' /r/updater.sh)"
+    echo none > /fake/board
+    : > /fake/calls
+  }
+  half
+  [ "$(mower)" = "0 unknown" ] && [ "$(get openmower_fw_put)" = "new v1.6.1 v1.5.0" ] && fw_due || bad "both: cut short, not noted: $(get openmower_fw_put)"
+  settle
+  [ "$(get openmower | cut -d' ' -f1)" = updated ] && new_runs && clean && ! fw_due || bad "both: on after it was cut short: $(now_is)"
+  half
+  printf '1\n1\n1\n' > /fake/flash
+  settle
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean || bad "both: cut short, then back: $(now_is)"
+  half
+  status openmower_fw_put old v1.6.1 v1.5.0
+  settle
+  [ "$(get openmower)" = "rolled_back both" ] && old_runs && clean && ! called '^flash v1.6.1' || bad "both: cut short on the way back: $(now_is)"
+  # (not once more when it's on and answers)
+  half
+  echo v1.6.1 > /fake/board
+  compose 1 om up -d svc
+  settle
+  new_runs && clean && ! called '^flash' || bad "both: on already, put on once more: $(now_is)"
+  # (started by hand and out of the dock meanwhile: later)
+  half
+  status openmower_fw_put old v1.6.1 v1.5.0
+  echo v1.6.1 > /fake/board
+  compose 1 om up -d svc
+  echo "0 IDLE" > /fake/mower
+  : > /fake/calls
+  settle
+  ! called '^flash\|^stop' && [ -n "$(get pending_openmower)" ] || bad "both: out of the dock: $(now_is)"
+  rm -f /fake/flash /fake/board /fake/up
+  exit "$fails"
+) || fails=$((fails + $?))
+# which firmware fits: the newest one with the same services as the new version, and as the one that runs. downloaded
+# only with the checksum github says
+(
+  sums="$(printf new | sha256sum | cut -d' ' -f1) $(printf old | sha256sum | cut -d' ' -f1)"
+  rel() { printf '{"url": "https://api.github.com/x", "tag_name": "%s", "name": "a, \\"tag_name\\": \\"v9.9.9\\"", "draft": false, "prerelease": %s, "assets": [{"name": "f.zip", "size": 1, "digest": "sha256:%s", "browser_download_url": "https://github.com/xtech/fw-openmower-v2/releases/download/%s/f.zip"}], "body": "x"}' "$1" "$2" "$3" "$1"; }
+  releases() {
+    # shellcheck disable=SC2086
+    set -- $sums
+    printf '[%s,%s,%s,%s,%s]' "$(rel v1.7.0 true "$1")" "$(rel v1.6.0 false "$1")" "$(rel v1.6.1 false "$1")" "$(rel v1.5.0 false "$2")" "$(rel v1.10.0 false "$2")"
+  }
+  wget() {
+    o=
+    while [ $# -gt 0 ]; do case $1 in -O) o=$2 && shift ;; http*) u=$1 ;; esac; shift; done
+    case $u in
+    */releases"?"*) if [ -e /fake/pretty ]; then releases | sed 's/, "/,\n    "/g; s/{"/{\n    "/g; s/}/\n  }/g'; else releases | sed 's/": /":/g'; fi ;;
+    */v1.6.1/f.zip) printf new > "$o" ;;
+    */v1.5.0/f.zip) printf old > "$o" ;;
+    *) return 1 ;;
+    esac
+  }
+  unzip() { [ "$1 $3" = "-p openmower-firmware.bin" ] && head -c "$(cat /fake/size)" /dev/zero; }
+  om_made_for() { printf 'EmergencyService:2\nMowerService:3\n'; }
+  om_services() { printf 'BmsService:1\nMowerService:2\nEmergencyService:2\n'; }
+  services_at() { case $2 in v1.6.*) printf 'EmergencyService:2\nMowerService:3\n' ;; v1.5.0) printf 'EmergencyService:2\nMowerService:2\n' ;; *) return 1 ;; esac; }
+  echo 200000 > /fake/size
+  for w in '' pretty; do
+    rm -f /fake/pretty
+    [ -z "$w" ] || : > /fake/pretty
+    [ "$(fw_releases | cut -d' ' -f1 | tr '\n' ' ')" = "v1.10.0 v1.6.1 v1.6.0 v1.5.0 " ] || bad "firmware: its releases (${w:-short}): $(fw_releases | tr '\n' '|')"
+    [ "$(fw_pick r/om:edge)" = "v1.6.1 v1.5.0" ] || bad "firmware: the ones that fit (${w:-short}): $(fw_pick r/om:edge)"
+  done
+  fw_load v1.6.1 v1.5.0 && [ -s /st/fw/v1.6.1.bin ] && [ -s /st/fw/v1.5.0.bin ] || bad "firmware: not downloaded"
+  echo 10 > /fake/size
+  ! fw_load v1.6.1 || bad "firmware: an empty one taken"
+  echo 200000 > /fake/size
+  sums="$(printf other | sha256sum | cut -d' ' -f1) ${sums#* }"
+  ! fw_load v1.6.1 v1.5.0 || bad "firmware: another checksum taken"
+  om_made_for() { printf 'EmergencyService:3\n'; }
+  ! fw_pick r/om:edge || bad "firmware: one that doesn't fit: $(fw_pick r/om:edge)"
+  rm -rf /fake/pretty /fake/size /st/fw
+  exit "$fails"
+) || fails=$((fails + $?))
 # whether OpenMower's new version fits the board's firmware: the services its source names against those of the one that
 # runs. asked once for both, nothing downloaded when they differ. no telling, or the motors off for the firmware already
 # (the board has another one than the services that run): as before

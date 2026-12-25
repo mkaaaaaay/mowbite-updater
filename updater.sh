@@ -94,6 +94,8 @@ mower() {
   echo "0 ${state:-UNREADABLE}"
 }
 docked() { [ "$(mower)" = 1 ]; }
+# the board itself answers: its battery's voltage comes from nowhere else, OpenMower alone says it's idle too
+board_on() { awk -v v="$(mqtt sensors/om_v_battery/data)" 'BEGIN {exit !(v + 0 >= 10)}'; }
 # mower_logic's params as OpenMower has them right now (rosparam's yaml), nothing when they can't be had
 om_params() { timeout 20 docker exec "$OM" bash -lc '. /opt/open_mower_ros/devel/setup.bash && rosparam get /mower_logic' 2> /dev/null; }
 # what of OpenMower's its restart would end, so it would set off by itself: paused on automatic (its pause, or with
@@ -1001,8 +1003,10 @@ start_part() {
   rehold
 }
 seen() {
-  local c end ok how started s fw=
+  local c end ok how started s board='' fw=
   fw_failed=
+  # (with other firmware on the board: that one has to answer too)
+  [ "$1" != openmower ] || board=$(get openmower_fw_put)
   c=$(box "$1")
   how=$(check_of "$1")
   # (a healthcheck may take a while between its tries)
@@ -1016,7 +1020,10 @@ seen() {
     progress "$1" wait
     if [ "$(image_of "$c")" = "$2" ] && running "$c"; then
       case $how in
-      mqtt) case $(mower) in 1 | "0 "[A-Z]*) ok=$((ok + 1)) ;; *) ok=0 ;; esac ;;
+      mqtt)
+        case $(mower) in 1 | "0 "[A-Z]*) ok=$((ok + 1)) ;; *) ok=0 ;; esac
+        [ -z "$board" ] || board_on || ok=0
+        ;;
       log:*) docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$c")" "$c" 2>&1 | grep -qF -- "${how#log:}" && return 0 ;;
       http:*) wget -q -T 5 -O /dev/null "$(url_of "$c" "${how#http:}")" 2> /dev/null && return 0 ;;
       health) [ "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" = healthy ] && return 0 ;;
@@ -1027,7 +1034,8 @@ seen() {
         ;;
       esac
       if [ "$how" = mqtt ] && [ $ok -ge 2 ]; then
-        [ "$(get openmower_fw_check)" = on ] && fw_blocked || return 0
+        [ -n "$board" ] || [ "$(get openmower_fw_check)" = on ] || return 0
+        fw_blocked || return 0
         [ -n "$fw" ] || fw=$(up)
         [ $(($(up) - fw)) -lt 60 ] || break
       fi
@@ -1054,7 +1062,9 @@ harmless() {
   [ "$(gate "$1")" = none ]
 }
 go_back() {
-  local fw="$fw_failed" d data=
+  local fw="$fw_failed" d data='' was='' lost=
+  # (OpenMower with the board's firmware: that one goes back too)
+  [ "$1" != openmower ] || was=$both$(get openmower_fw_put)
   if ! harmless "$1" && ! quiet; then
     log "$1: didn't run as it should, but the mower isn't idle (or there's no broker): nothing restarted, looked at again next time"
     outcome "$1" unconfirmed
@@ -1066,6 +1076,7 @@ go_back() {
   # (OpenMower: left out for the firmware, tried again when asked. the one before isn't checked for it, it ran so)
   if [ "$1" = openmower ]; then
     status openmower_fw_check
+    [ -z "$was" ] || fw=
     if [ -n "$fw" ]; then status openmower_fw "${4##* }"; else status openmower_fw; fi
   fi
   docker tag "$2" "$3"
@@ -1073,8 +1084,16 @@ go_back() {
   [ "$1" != openmower ] || pf_back
   # (its data in a format the new version raised: back as it was before the update, what it has now kept too)
   d=$(newer_data "$1") && if put_data "$1" "$d"; then data=data; else data=failed; fi
-  if ! restart "$1" "$(id_of "$2")"; then
-    outcome "$1" error rollback
+  [ -z "$was" ] || fw_back || lost=1
+  # (without firmware on the board it can't answer: started all the same, not waited for)
+  if [ -n "$lost" ]; then
+    start_part openmower
+    outcome openmower error fw
+  elif ! restart "$1" "$(id_of "$2")"; then
+    if [ "$1" = openmower ] && [ -n "$(get openmower_fw_put)" ]; then outcome openmower error fw; else outcome "$1" error rollback; fi
+  elif [ -n "$was" ]; then
+    fw_done
+    if [ "$data" = failed ]; then outcome openmower error data_put; else outcome openmower rolled_back both ${data:+"$data"}; fi
   elif [ "$data" = failed ]; then
     outcome "$1" error data_put
   else
@@ -1104,9 +1123,24 @@ settle() {
       continue
     fi
     log "$p: was restarted on a new version and not seen running, looking now"
+    # (stopped while the board's firmware was put on: on from there, first)
+    x=
+    [ "$p" != openmower ] || x=$(get openmower_fw_put)
+    # (not once more when it got there and answers. out of the dock nothing goes onto a board that answers)
+    if [ -n "$x" ] && running "$OM" && board_on; then
+      docked || [ "${x%% *}" = new ] || { unhold; log "openmower: the mower isn't in the dock, its firmware later"; continue; }
+    else
+      case $x in new*) fw_there again || x=old ;; esac
+    fi
+    if [ "${x%% *}" = old ]; then
+      go_back "$p" "$1" "$2" "${left:-$(id_of "$2")}"
+      unhold
+      continue
+    fi
     if restart "$p" "${3:-$(id_of "$2")}"; then
       log "$p: runs"
       keep_change "$p"
+      [ -z "$x" ] || fw_done
       status "pending_$p"
       outcome "$p" updated "$(now)"
       if [ "$p" = openmower ]; then
@@ -1466,14 +1500,18 @@ check_om_line() {
 # the services OpenMower's image $1 in its registry is made for, as om_services has them: from the source its provenance
 # names, the ones it can't drive without (OS_SERVICES). 1 when there's no telling
 om_made_for() {
-  local prov rev repo at s f v
+  local prov rev repo
   prov=$(timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format '{{json .Provenance}}' 2> /dev/null)
   rev=$(printf '%s\n' "$prov" | grep -oE '"revision": *"[0-9a-f]{40}"' | head -n1 | cut -d'"' -f4)
   repo=$(printf '%s\n' "$prov" | grep -oE '"source": *"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"' | head -n1 | cut -d'"' -f4)
   repo=${repo#https://github.com/}
-  [ -n "$rev" ] && [ -n "$repo" ] || return 1
+  [ -n "$rev" ] && [ -n "$repo" ] && services_at "${repo%.git}" "$rev"
+}
+# the services repository $1 has at commit or tag $2, the ones OpenMower can't drive without. 1 when there's no telling
+services_at() {
+  local at s f v
   # (a submodule: its own repository and commit)
-  at=$(wget -q -T 15 -O - "https://api.github.com/repos/${repo%.git}/contents/services?ref=$rev" 2> /dev/null |
+  at=$(wget -q -T 15 -O - "https://api.github.com/repos/$1/contents/services?ref=$2" 2> /dev/null |
     grep -oE 'github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/tree/[0-9a-f]{40}' | head -n1 | cut -d/ -f2,3,5)
   [ -n "$at" ] || return 1
   for s in $OS_SERVICES; do
@@ -1507,6 +1545,7 @@ om_other_fw() {
   "$2 $id yes") om_v2 && ! fw_blocked && return 0 ;;
   esac
   status openmower_needs
+  status openmower_both
   if om_fw_differs "$1"; then
     status openmower_needs "$2" "$id" yes
     return 0
@@ -1514,6 +1553,164 @@ om_other_fw() {
     status openmower_needs "$2" "$id" no
   fi
   return 1
+}
+
+# --- OpenMower together with the firmware on the board ---
+
+# only when asked for: both firmwares and the way to put them on are here before anything stops. FW_BOOT: the tool
+# openmower update-firmware uses too
+FW_REPO=xtech/fw-openmower-v2
+FW_BOOT=ghcr.io/xtech/fw-xcore-boot@sha256:32f07dfe9b8109b373187a56a5747b6de7b2054040b899f53e3b5e92273e69ea
+FW_BOX=mowbite-updater-fw
+FW_TRIES=3
+# s for one try. (the tool has no end of its own when the board stops answering)
+T_FW=240
+# the firmware's releases, newest first: "<tag> <its zip> <sha256>" a line, no pre-releases
+fw_releases() {
+  wget -q -T 15 -O - "https://api.github.com/repos/$FW_REPO/releases?per_page=20" 2> /dev/null | tr ',' '\n' | awk '
+    function val(s) { sub(/^"[a-z_]*" *: *"?/, "", s); sub(/"?[]} ]*$/, "", s); return s }
+    { sub(/^[[{ ]+/, "") }
+    /^"tag_name" *:/ { t = val($0); pre = 0; d = "" }
+    /^"prerelease" *: *true/ { pre = 1 }
+    /^"digest" *:/ { d = val($0) }
+    /^"browser_download_url" *:/ {
+      u = val($0)
+      if (!pre && t ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ && u ~ /^https:\/\/github[.]com\/[A-Za-z0-9_.\/-]+[.]zip$/ && d ~ /^sha256:[0-9a-f]+$/) print substr(t, 2), u, substr(d, 8)
+    }' | sort -t. -k1,1nr -k2,2nr -k3,3nr | sed 's/^/v/'
+}
+# the newest firmware for OpenMower's image $1 in its registry and for the one that runs, the board's services go by the
+# latter: "<tag> <tag>". 1 when either isn't known
+fw_pick() {
+  local new old s t x has='' a='' b=''
+  new=$(om_made_for "$1") || return 1
+  x=$(om_services)
+  old=$(for s in $OS_SERVICES; do printf '%s\n' "$x" | grep "^${s%%:*}:" | head -n1; done)
+  [ -n "$old" ] || return 1
+  for t in $(fw_releases | cut -d' ' -f1); do
+    has=$(services_at "$FW_REPO" "$t") || continue
+    [ -n "$a" ] || [ "$has" != "$new" ] || a=$t
+    [ -n "$b" ] || [ "$has" != "$old" ] || b=$t
+    [ -z "$a" ] || [ -z "$b" ] || break
+  done
+  [ -n "$a" ] && [ -n "$b" ] && echo "$a $b"
+}
+# the firmwares $1... downloaded (their checksum as github says it) and the tool that puts them on. 1 when one isn't here
+fw_load() {
+  local t
+  rm -rf "$STATE/fw"
+  mkdir -p "$STATE/fw" || return 1
+  fw_releases > "$STATE/fw/releases"
+  for t; do
+    # shellcheck disable=SC2046
+    set -- $(grep "^$t " "$STATE/fw/releases")
+    [ -n "$3" ] && wget -q -T 60 -O "$STATE/fw/zip" "$2" 2> /dev/null && [ "$(sha256sum < "$STATE/fw/zip" | cut -d' ' -f1)" = "$3" ] &&
+      unzip -p "$STATE/fw/zip" openmower-firmware.bin > "$STATE/fw/$t.bin" 2> /dev/null && [ "$(wc -c < "$STATE/fw/$t.bin")" -gt 100000 ] ||
+      { log "openmower: the firmware $t can't be downloaded"; return 1; }
+  done
+  rm -f "$STATE/fw/zip"
+  docker image inspect "$FW_BOOT" > /dev/null 2>&1 || timeout $T_PULL docker pull -q "$FW_BOOT" > /dev/null 2>&1 ||
+    { log "openmower: $FW_BOOT can't be downloaded"; return 1; }
+}
+# nothing of it needed any more
+fw_done() {
+  status openmower_fw_put
+  rm -rf "$STATE/fw"
+  docker rmi "$FW_BOOT" > /dev/null 2>&1
+}
+# firmware $1 sent to the board, OpenMower stopped. sent isn't running yet: the board checks it after, seen says it.
+# 1 when it failed, 2 when the board never got any of it
+fw_send() {
+  local n=1 rc sent=
+  while :; do
+    progress openmower firmware
+    hold_on
+    log "openmower: firmware $1 onto the board (try $n of $FW_TRIES)"
+    docker rm -f "$FW_BOX" > /dev/null 2>&1
+    timeout $T_FW docker run --rm --name "$FW_BOX" --network host -v "$STATE/fw:/workdir:ro" "$FW_BOOT" -i eth0 upload "/workdir/$1.bin" > "$STATE/fw/said" 2>&1 < /dev/null
+    rc=$?
+    docker rm -f "$FW_BOX" > /dev/null 2>&1
+    tr '\r' '\n' < "$STATE/fw/said" | grep -v '%|\|^Timeout\|^$' >> "$LOG"
+    [ $rc -ne 0 ] || return 0
+    ! grep -q '^Sent SHA256' "$STATE/fw/said" || sent=1
+    [ $n -lt $FW_TRIES ] || break
+    n=$((n + 1))
+    sleep 5
+  done
+  log "openmower: the firmware $1 didn't go onto the board"
+  [ -n "$sent" ] || return 2
+  return 1
+}
+# OpenMower and what starts with it stopped: nothing else talks to the board
+fw_stop() {
+  local p
+  for p in openmower $(om_builds) "$@"; do
+    docker stop -t 30 "$(box "$p")" > /dev/null 2>&1 || { log "$p: can't be stopped"; return 1; }
+  done
+}
+# the new firmware on, for the new version. $1 again: once it was stopped halfway, what the board has isn't known then
+fw_there() {
+  local rc=2
+  # shellcheck disable=SC2046
+  set -- "$1" $(get openmower_fw_put)
+  fw_stop && { fw_send "$3"; rc=$?; }
+  # (none of it on the board: it has the one before)
+  [ $rc -ne 2 ] || [ -n "$1" ] || status openmower_fw_put
+  return $rc
+}
+# the one before on again, when the board got any of the new one. $1...: parts stopped with it
+fw_back() {
+  local put
+  put=$(get openmower_fw_put | cut -d' ' -f2-)
+  [ -n "$put" ] || return 0
+  # shellcheck disable=SC2086
+  status openmower_fw_put old $put
+  fw_stop "$@" && fw_send "${put#* }"
+}
+# the way back that failed, once more by hand: until then the mower has no firmware that runs
+fw_again() {
+  local b p put
+  put=$(get openmower_fw_put)
+  [ -n "$put" ] && [ -z "$(get pending_openmower)" ] || return 0
+  put=${put##* }
+  if ! quiet; then
+    log "openmower: the mower isn't idle, its firmware isn't touched"
+    outcome openmower error not_docked
+    return 1
+  fi
+  progress openmower prepare
+  if { [ ! -s "$STATE/fw/$put.bin" ] || ! docker image inspect "$FW_BOOT" > /dev/null 2>&1; } && ! fw_load "$put"; then
+    outcome openmower error fw_load
+    return 1
+  fi
+  hold openmower || { outcome openmower error hold; return 1; }
+  b=$(for p in $(part_ids); do [ "$(kind "$p")" = build ] && running "$(box "$p")" && echo "$p"; done)
+  # shellcheck disable=SC2086
+  fw_back $b
+  start_part openmower
+  for p in $b; do start_part "$p"; done
+  if seen openmower "$(image_of "$OM")"; then
+    fw_done
+    outcome openmower rolled_back both
+  else
+    outcome openmower error fw
+  fi
+  unhold
+}
+# put on by hand after that: OpenMower drives again, nothing left to say
+fw_found() {
+  [ -n "$(get openmower_fw_put)" ] && [ -z "$(get pending_openmower)" ] && board_on || return 0
+  fw_blocked
+  [ $? -eq 1 ] || return 0
+  log "openmower: the firmware on the board fits again"
+  fw_done
+  outcome openmower rolled_back both
+}
+# putting it on stopped halfway (the power gone): on from there. not left to a run, with no firmware on the board the
+# mower never is idle in the dock
+fw_due() { [ -n "$(get openmower_fw_put)" ] && [ -n "$(get pending_openmower)" ] && [ "$(now)" -ge "${fw_next:-0}" ]; }
+fw_resume() {
+  fw_next=$(($(now) + 600))
+  alone openmower settle
 }
 
 # what of OpenMower's new version (its id $1) is left out besides its id when it doesn't run: the digests it came with
@@ -1528,6 +1725,7 @@ om_behind() {
 
 check_openmower() {
   local cur x
+  fw_found
   if [ "$(kind openmower)" = os ]; then
     status openmower_running os
     status openmower_available os
@@ -1544,6 +1742,7 @@ check_openmower() {
     status openmower_back no
     status openmower_line
     status openmower_needs
+    status openmower_both
     return
   fi
   cur=$(ref_of "$OM")
@@ -1559,11 +1758,16 @@ check_openmower() {
   case $(get openmower_available) in
   yes* | switch* | failed*)
     check_om_line "$cur" "$x"
-    om_other_fw "$x" "$remote"
+    if om_other_fw "$x" "$remote" && [ -z "$(get openmower_both)" ]; then
+      # form: status openmower_both <the firmware for the new version, v1.6.1> <the one put on when it goes back>
+      # shellcheck disable=SC2046
+      status openmower_both $(fw_pick "$x")
+    fi
     ;;
   *)
     status openmower_line
     status openmower_needs
+    status openmower_both
     ;;
   esac
   # (the version before its last update, while its registry still has it)
@@ -1739,8 +1943,10 @@ pf_backed() {
 }
 
 update_openmower() {
-  local ref repo before old_version want target remote need free back rc prev d pd at p ph=
+  local ref repo before old_version want target remote need free back rc prev d pd at p ph='' both=''
   [ "$(kind openmower)" = openmower ] || return 0
+  # (the board without a firmware that runs: that first, by hand)
+  [ -z "$(get openmower_fw_put)" ] || { log "openmower: the firmware has to go onto the board first"; return 0; }
   # (its update without a copy: on from where it is)
   ! nokeep_busy || { nokeep_on; return; }
   status openmower_nokeep
@@ -1776,11 +1982,14 @@ update_openmower() {
   fi
   # (asked for or not: it wouldn't get an answer from the board, and came back after minutes)
   if om_other_fw "$target" "$remote"; then
-    log "openmower: $target needs other firmware on the board, nothing downloaded"
-    outcome openmower error firmware
-    return 0
+    if [ -z "$BOTH" ]; then
+      log "openmower: $target needs other firmware on the board, nothing downloaded"
+      outcome openmower error firmware
+      return 0
+    fi
+    both=$(fw_pick "$target") || { log "openmower: no firmware known for $target or for the way back"; outcome openmower error fw_none; return 1; }
   fi
-  if failed_has openmower "$remote"; then
+  if [ -z "$both" ] && failed_has openmower "$remote"; then
     # (left out for the firmware: again when asked, after openmower update-firmware)
     if [ -n "$MANUAL" ] && [ "$(get openmower_fw)" = "$remote" ]; then
       log "openmower: $target once more, it was left out for the firmware"
@@ -1819,9 +2028,16 @@ update_openmower() {
   if [ -z "$need" ] || [ -z "$free" ] || [ $((need + 1024)) -gt "$free" ]; then
     log "openmower: not enough room for $target (needs ${need:-?} MB and 1 GB to spare, ${free:-?} MB free), it stays as it is"
     outcome openmower nospace "${need:-?}" "${free:-?}"
+    [ -z "$both" ] || return 1
     # (without a copy of the version that runs: offered on its card, done when asked for)
     [ -z "$NOKEEP" ] || { nokeep_openmower "$target" "$before" "$ref" "$repo" "$remote"; return; }
     nokeep_look "$target" "$before" "$ref" "$repo"
+    return 1
+  fi
+  # shellcheck disable=SC2086
+  if [ -n "$both" ] && ! fw_load $both; then
+    fw_done
+    outcome openmower error fw_load
     return 1
   fi
   back=$(keep_back "$repo" "$before" openmower)
@@ -1874,9 +2090,13 @@ update_openmower() {
   elif [ $rc -eq 0 ] && [ -z "$MANUAL" ] && ph=$(om_held) && [ -n "$ph" ]; then
     log "openmower: not by itself, it could set off after its restart ($ph), it stays as it is"
     rc=8
+  elif [ $rc -eq 0 ] && [ -n "$both" ] && ! docked; then
+    log "openmower: the mower left the dock, it stays as it is"
+    rc=2
   fi
   if [ $rc -ne 0 ]; then
     unhold
+    [ -z "$both" ] || fw_done
     case $rc in 2 | 3 | 4 | 5 | 6 | 7 | 8) ;; *) log "openmower: pull failed, it stays as it is" ;; esac
     pf_undo
     undo_change openmower
@@ -1916,14 +2136,18 @@ update_openmower() {
   done
   # (from here its .env keeps the version that ran, for the way back)
   status openmower_saved
-  if restart openmower "$d"; then
-    log "openmower: updated to $target"
+  # form: status openmower_fw_put new|old <the new firmware> <the one before>, until one of them is seen running
+  # shellcheck disable=SC2086
+  [ -z "$both" ] || status openmower_fw_put new $both
+  if { [ -z "$both" ] || fw_there; } && restart openmower "$d"; then
+    log "openmower: updated to $target${both:+ with firmware ${both% *}}"
     keep_change openmower
+    [ -z "$both" ] || fw_done
     status pending_openmower
     status openmower_fw_check
     status openmower_fw
     status openmower_prev ${prev:+"$prev"}
-    outcome openmower updated "$(now)" "$want"
+    outcome openmower updated "$(now)" "$want" ${both:+"${both% *}"}
     status openmower_available no "$target"
     [ "$target" = "$ref" ] || drop_tag "$ref"
     # (the schedule held until the builds made first are seen on it or back, and those built on it after are done)
@@ -4902,7 +5126,7 @@ check_all() {
 
 # the parts asked for (all: every one), OpenMower first (builds start from it), the rest in their order. the ones that
 # wait for the dock only with the mower idle there, asked before each again. 2 when one had to wait for that. why:
-# request, night, nokeep (OpenMower without a copy, asked for), again and start (its download tried again)
+# request, night, nokeep (OpenMower without a copy, asked for), both (OpenMower with the board's firmware, asked for), again and start (its download tried again)
 run() {
   local why="$1" parts="" p waited was did=
   shift
@@ -4924,7 +5148,8 @@ run() {
   WHY=$why
   MANUAL=
   NOKEEP=
-  case $why in request) MANUAL=1 ;; nokeep) MANUAL=1 NOKEEP=1 ;; esac
+  BOTH=
+  case $why in request) MANUAL=1 ;; nokeep) MANUAL=1 NOKEEP=1 ;; both) MANUAL=1 BOTH=1 ;; esac
   waited=
   for p in $parts; do
     # (built on OpenMower's new version in this run already)
@@ -5091,6 +5316,7 @@ mode_look
 recover
 # (on the way to MowBite OS or back when it stopped: on from there)
 [ -z "$(get switch_os)" ] || alone os os_resume
+! fw_due || fw_resume
 rest_after_self
 check_all
 # (the night it ran last, also through a restart in its window: its own update came before it)
@@ -5123,6 +5349,7 @@ while :; do
     sound_req=""
     mode_req=""
     nokeep=""
+    withfw=""
     switch=""
     while read -r w a b; do
       case $w in
@@ -5141,6 +5368,13 @@ while :; do
       self) self=1 ;;
       # (OpenMower without a copy of the version that runs, checked by the interface: only one that's offered)
       nokeep) [ "$(kind "$a")" = openmower ] && ! os_busy && nokeep=1 ;;
+      # (OpenMower with the board's firmware, checked by the interface: only one that's offered)
+      both) [ "$(kind "$a")" = openmower ] && ! os_busy && withfw=1 ;;
+      # (the board's firmware once more, after a way back that failed)
+      fw)
+        alone openmower fw_again
+        check_all
+        ;;
       # (to MowBite OS or back, checked by the interface: only what its status offers)
       switch) case $a in os | openmower | anyway) switch=$a ;; esac ;;
       back)
@@ -5199,10 +5433,11 @@ while :; do
       status after_self
     fi
     [ -z "$nokeep" ] || run nokeep openmower
+    [ -z "$withfw" ] || run both openmower
     if [ -n "$parts" ]; then
       # shellcheck disable=SC2086
       run request $parts
-    elif [ -n "$check" ] && [ -z "$nokeep" ]; then
+    elif [ -n "$check" ] && [ -z "$nokeep$withfw" ]; then
       check_all
     fi
     status taken
@@ -5225,6 +5460,10 @@ while :; do
   # a request that came in while it was busy: at once, before the night's run or a look, its wake-up came while
   # nothing slept (one it can't take: next round, as before)
   [ -z "$stuck" ] && asked && continue
+  if fw_due; then
+    fw_resume
+    [ -z "$stuck" ] && asked && continue
+  fi
   if nokeep_due; then
     if [ -n "$nk_start" ]; then run start openmower; else run again openmower; fi
     nk_start=
