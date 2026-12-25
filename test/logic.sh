@@ -10,7 +10,8 @@
 # done, a download that fails and its tries, a version that doesn't run, a stop halfway, a build that fails, all of it
 # with OpenMower and the planner waiting for each other as with OM_PLANNER=external), and MowBite OS in OpenMower's place
 # (offered or not, there and back, kept or deleted first, given up at each step, on after a stop halfway). in the
-# image it's built on, nothing written here. what failed a line, 1 then. test/logic.sh data (or self, nokeep, os, count): only those
+# image it's built on, nothing written here. what failed a line, 1 then. test/logic.sh <part>, a name after "if on" below: only
+# that one
 # (cases change the updater's functions in subshells of their own)
 # shellcheck disable=SC2031,SC2329
 set -u
@@ -22,6 +23,8 @@ if [ "${1:-}" != in ]; then
   exec docker run --rm --network none -v "$PWD:/r:ro" --entrypoint timeout "$img" 300 sh /r/test/logic.sh in "${1:-all}"
 fi
 only=${2:-all}
+# one of its parts $1... to run now
+on() { case " all $* " in *" $only "*) return 0 ;; esac; return 1; }
 
 # (the updater isn't written for set -u)
 set +u
@@ -279,7 +282,7 @@ kept_fresh() {
   d=$kept
 }
 
-if [ "$only" != self ] && [ "$only" != nokeep ] && [ "$only" != os ]; then
+if on data; then
 # --- a calibration put back: the file before it kept, undone to that ---
 mkdir -p /p
 printf 'll:\n  services:\n    diff_drive:\n      ticks_per_m: 1000\n' > /p/m.yaml
@@ -1083,7 +1086,7 @@ rest_after_self
 
 fi
 
-if [ "$only" != data ] && [ "$only" != nokeep ] && [ "$only" != os ]; then
+if on self; then
 # --- its own update ---
 # (self.sh as the helper runs it, its time going on by its sleeps. the new version starts at once (starts) or at a
 # second (at=), its page answers (page) until a second (until=))
@@ -1139,7 +1142,7 @@ selfrun starts page no=r/updater:previous
 ! called "^compose" || bad "no way back, but started"
 fi
 
-if [ "$only" = all ] || [ "$only" = nokeep ]; then
+if on nokeep planner firmware; then
 # --- OpenMower without a copy ---
 # (OpenMower r/om:edge with layers l1 l2 l3, its new version l1 n2 n3 of 201 MB packed: 1000 MB missing x5 and 1 GB
 # don't fit in 1500 MB free, with 600 MB of build cache and the image that runs gone all of it does. the planner pl
@@ -1158,7 +1161,7 @@ r/om:mine sha256:loc -
 r/mowbite:latest sha256:mb r/mowbite@sha256:dmb'
 nk_fresh() {
   fresh
-  rm -rf /fake/sizes /fake/c/pl /fake/c/x /fake/builds /fake/pull_fail /fake/build_fail /fake/nostart* /fake/reg_gone /fake/reg_down /fake/gh_down /fake/no_ids /fake/rm_fail_* /fake/page /fake/no_list /fake/external
+  rm -rf /fake/sizes /fake/c/pl /fake/c/x /fake/builds /fake/pull_fail /fake/back_fail /fake/build_fail /fake/nostart* /fake/reg_gone /fake/reg_down /fake/gh_down /fake/no_ids /fake/rm_fail_* /fake/page /fake/no_list /fake/external
   printf '%s\n' "$NK_REFS" > /fake/refs
   printf 'sha256:om l1 l2 l3\nsha256:pl l1 l2 l3 p1\nsha256:pl0 l1 l2 p0\nsha256:loc l1 l9\nsha256:mb m1\n' > /fake/layers
   box_at pl sha256:pl r/pl:edge
@@ -1182,6 +1185,7 @@ free_mb() { cat /fake/free; }
 check_room() { echo "cache $(cat /fake/cache)" > "$STATE/room"; }
 remote_digest() { echo sha256:dnew; }
 # (a layer as its registry lists it: its short name, its size and the whole digest, that one only for gzip)
+# shellcheck disable=SC2218
 ( docker() { case $* in *--raw*) printf '{"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%064d","size":9},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:%064d","size":77},{"mediaType":"application/vnd.docker.image.rootfs.diff.tar.gzip","digest":"sha256:%064d","size":78},{"mediaType":"application/vnd.oci.image.layer.v1.tar+zstd","digest":"sha256:%064d","size":79}]}' 0 1 2 3 ;; esac; }
   timeout() { shift && "$@"; }
   [ "$(layers r/om:edge)" = "$(printf '000000000000 77 sha256:%064d\n000000000000 78 sha256:%064d\n000000000000 79 -' 1 2)" ] || bad "room: the layers read as: $(layers r/om:edge)"
@@ -1203,7 +1207,7 @@ pull_image() {
   echo "pull $1" >> /fake/calls
   [ -e /fake/pull_fail ] && return 1
   case $1 in
-  *@*) echo "$1 sha256:om $1" >> /fake/refs && echo "sha256:om l1 l2 l3" >> /fake/layers ;;
+  *@*) [ ! -e /fake/back_fail ] && echo "$1 sha256:om $1" >> /fake/refs && echo "sha256:om l1 l2 l3" >> /fake/layers ;;
   *) sed -i "\\|^$1 |d" /fake/refs && echo "$1 sha256:new r/om@sha256:dnew" >> /fake/refs && echo "sha256:new l1 n2 n3" >> /fake/layers ;;
   esac
 }
@@ -1253,6 +1257,20 @@ id() { cat "/fake/c/$1/image" 2> /dev/null; }
 nokeep() { NOKEEP=1 WHY=nokeep update_openmower; }
 first() { grep -n -- "$1" /fake/calls | head -n1 | cut -d: -f1; }
 
+# (restarts and the .env put back as the updater does them, the planner started by OpenMower's start)
+real() {
+  eval "$(grep '^restart() {' /r/updater.sh)"
+  eval "$(sed -n '/^undo_change() {/,/^}/p' /r/updater.sh)"
+  om_external() { [ -e /fake/external ]; }
+}
+pf_fresh() {
+  nk_fresh
+  : > /fake/external
+  echo 99999 > /fake/free
+}
+pl_tags() { grep '^r/pl:' /fake/refs | cut -d' ' -f1 | sort -u | tr '\n' ' '; }
+
+if on nokeep; then
 # offered
 nk_fresh
 update_openmower
@@ -1382,6 +1400,13 @@ nk_fresh
 : > /fake/no_ids
 update_openmower
 [ "$(get openmower_nokeep)" = "no registry" ] || bad "nokeep: the new version's layers unknown, but: $(get openmower_nokeep)"
+nk_fresh
+(
+  layers_full() { sed 1d | cut -d' ' -f2; }
+  update_openmower
+  [ "$(get openmower_nokeep)" = "no registry" ] || bad "nokeep: a layer without a size taken for none: $(get openmower_nokeep)"
+  exit "$fails"
+) || fails=$?
 nk_fresh
 echo 0 > /fake/cache
 check_room
@@ -1869,6 +1894,9 @@ rm /fake/nostart_planner
 update_build planner
 [ "$(get planner | cut -d' ' -f1)" = updated ] && [ "$(cat /fake/c/pl/status)" = running ] && [ -z "$(get gone_planner)" ] || bad "nokeep: its button didn't build it: $(get planner)"
 
+fi
+
+if on planner; then
 # --- OM_PLANNER=external: OpenMower and the planner wait for each other ---
 # both built, started and seen, the planner built and started before OpenMower and seen after it
 nk_fresh
@@ -1967,18 +1995,6 @@ run again planner
   bad "external: not built while OpenMower doesn't answer: $(get planner)"
 
 # --- OM_PLANNER=external with room for both: the planner built on the new version before OpenMower restarts ---
-# (restarts and the .env put back as the updater does them, the planner started by OpenMower's start)
-real() {
-  eval "$(grep '^restart() {' /r/updater.sh)"
-  eval "$(sed -n '/^undo_change() {/,/^}/p' /r/updater.sh)"
-  om_external() { [ -e /fake/external ]; }
-}
-pf_fresh() {
-  nk_fresh
-  : > /fake/external
-  echo 99999 > /fake/free
-}
-pl_tags() { grep '^r/pl:' /fake/refs | cut -d' ' -f1 | sort -u | tr '\n' ' '; }
 # the same tag: built before the restart, started right after OpenMower, seen after it
 pf_fresh
 (real && update_openmower)
@@ -2182,7 +2198,11 @@ BX
 ) || fails=$((fails + $?))
 rm -rf /fake/bx
 status openmower_line
-# OpenMower with the board's firmware, asked for: both loaded first, OpenMower and the planner stopped, the firmware on,
+fi
+
+if on firmware; then
+# --- OpenMower with the board's firmware ---
+# asked for: both loaded first, OpenMower and the planner stopped, the firmware on,
 # both started, and seen with the board answering. else both back. never by itself
 (
   real
@@ -2248,7 +2268,7 @@ status openmower_line
   fw_fresh
   echo 100 > /fake/free
   update_openmower
-  [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ -z "$(get openmower_nokeep)" ] && ! called '^stop\|^compose\|^load' && old_runs || bad "both: no room: $(now_is)"
+  [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ "$(get openmower_nokeep)" = "no room 2029 700" ] && ! called '^stop\|^compose\|^load' && old_runs || bad "both: no room: $(now_is)"
   # shellcheck disable=SC2030
   (
     keep_data() { echo "0 IDLE" > /fake/mower; }
@@ -2362,6 +2382,125 @@ status openmower_line
   : > /fake/calls
   settle
   ! called '^flash\|^stop' && [ -n "$(get pending_openmower)" ] || bad "both: out of the dock: $(now_is)"
+  # no room for both versions: the one that runs deleted first, its firmware with it. both firmwares here and the board
+  # found before anything is deleted, the board only touched once the new version is here
+  nkfw_fresh() {
+    fw_fresh
+    echo 1500 > /fake/free
+    echo "$FW_BOOT sha256:tool -" >> /fake/refs
+    update_openmower
+    : > /fake/calls
+    BOTH=
+  }
+  nk_clean() { clean && ! grep -q '^nokeep_\|^gone_\|^openmower_missing' /st/status; }
+  # (the planner a build of its own by then)
+  back_runs() { [ "$(id om)" = sha256:om ] && running om && running pl && [ "$(get planner_base_id)" = sha256:om ] && [ "$(cat /fake/board)" = v1.5.0 ]; }
+  nk_is() { echo "$(now_is), $(grep '^nokeep_\|^openmower_fw_put\|^openmower_missing' /st/status | tr '\n' '|')"; }
+  # (OpenMower deleted, its download failed)
+  nkfw_missing() { nkfw_fresh; : > /fake/pull_fail; run nokeep openmower; rm /fake/pull_fail; }
+  nkfw_fresh
+  [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ "$(get openmower_nokeep)" = "yes 201 planner r/om:edge,r/pl:edge r/pl:before-1 v1.6.1 v1.5.0" ] && old_runs && clean ||
+    bad "both, no copy: not offered: $(get openmower_nokeep), $(nk_is)"
+  run nokeep openmower
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && nk_clean || bad "both, no copy: not updated: $(nk_is)"
+  [ -z "$(get openmower_prev)" ] || bad "both, no copy: a way back that needs the old firmware: $(get openmower_prev)"
+  called '^load v1.6.1 v1.5.0' && [ "$(first '^load')" -lt "$(first 'compose om rm')" ] && [ "$(first 'compose om rm')" -lt "$(first '^rmi r/om:edge')" ] &&
+    [ "$(first '^pull r/om:edge')" -lt "$(first '^flash v1.6.1')" ] && [ "$(first '^flash')" -lt "$(first 'compose pl .* build svc')" ] && [ "$(first '^flash')" -lt "$(first 'compose om up -d')" ] &&
+    [ "$(grep -c '^flash' /fake/calls)" = 1 ] || bad "both, no copy: not in its order: $(grep '^load\|^compose\|^rmi\|^pull\|^flash' /fake/calls | tr '\n' '|')"
+  # (offered without firmware, and a version that needs it since: not with it)
+  nkfw_fresh
+  status openmower_nokeep yes 201 planner r/om:edge,r/pl:edge -
+  run nokeep openmower
+  [ "$(get openmower)" = "error firmware" ] && old_runs && ! called '^flash\|^load\|^compose' || bad "both, no copy: the firmware without asking for it: $(nk_is)"
+  # nothing deleted without the firmwares, or when the board isn't found with OpenMower gone
+  nkfw_fresh
+  : > /fake/fw_away
+  run nokeep openmower
+  [ "$(get openmower)" = "error fw_load" ] && old_runs && nk_clean && ! called '^compose\|^rmi r/' || bad "both, no copy: a firmware not loaded: $(nk_is)"
+  (
+    fw_answers() { return 1; }
+    nkfw_fresh
+    run nokeep openmower
+    [ "$(get openmower)" = "error fw_board" ] && old_runs && nk_clean && ! called '^rmi r/\|^flash\|^pull' || bad "both, no copy: the board not found: $(nk_is)"
+    exit "$fails"
+  ) || fails=$((fails + $?))
+  # the download fails: the board has its firmware, on with the next try
+  nkfw_missing
+  [ "$(get openmower)" = "error missing" ] && [ "$(get nokeep_fw)" = "old v1.6.1 v1.5.0" ] && [ -z "$(get openmower_fw_put)" ] && ! called '^flash' ||
+    bad "both, no copy: no download: $(nk_is)"
+  run again openmower
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && nk_clean || bad "both, no copy: after a download that failed: $(nk_is)"
+  # (the version before started by hand meanwhile: its firmware is on the board already)
+  nkfw_missing
+  pull_image "$(get nokeep_openmower | cut -d' ' -f3)"
+  echo "r/om:edge sha256:om r/om@sha256:dom" >> /fake/refs
+  compose 1 om up -d svc
+  run again openmower
+  [ "$(get openmower)" = "rolled_back hand" ] && back_runs && nk_clean && ! called '^flash' || bad "both, no copy: the version before by hand: $(nk_is)"
+  # (the new one started by hand: its firmware on then, OpenMower stopped for it)
+  nkfw_missing
+  pull_image r/om:edge
+  compose 1 om up -d svc
+  run again openmower
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && nk_clean && [ "$(grep '^flash' /fake/calls | cut -d' ' -f1-4)" = "flash v1.6.1.bin om exited" ] ||
+    bad "both, no copy: the new one by hand: $(nk_is)"
+  # the firmware doesn't go on, or the new version doesn't run: the version before from its registry, then its firmware
+  nkfw_fresh
+  printf '1\n1\n1\n' > /fake/flash
+  run nokeep openmower
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && [ "$(first '^pull r/om@')" -lt "$(first '^flash v1.5.0')" ] && [ "$(get openmower_failed | cut -d' ' -f1)" = sha256:new ] ||
+    bad "both, no copy: its firmware never on: $(nk_is)"
+  nkfw_fresh
+  printf '2\n2\n2\n' > /fake/flash
+  run nokeep openmower
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && ! called '^flash v1.5.0' || bad "both, no copy: no board found: $(nk_is)"
+  (
+    fits() { [ "$(id om):$(cat /fake/board)" = sha256:om:v1.5.0 ]; }
+    nkfw_fresh
+    run nokeep openmower
+    [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && [ -z "$(get openmower_fw)" ] || bad "both, no copy: the new one doesn't run: $(nk_is)"
+    exit "$fails"
+  ) || fails=$((fails + $?))
+  # (no internet on the way back: noted what the board has, not said as lost while it goes on, on with the next try)
+  nkfw_fresh
+  printf '1\n1\n1\n' > /fake/flash
+  : > /fake/back_fail
+  run nokeep openmower
+  rm /fake/back_fail
+  [ "$(get openmower)" = "error missing" ] && [ "$(get nokeep_fw)" = "none v1.6.1 v1.5.0" ] && [ -z "$(get openmower_fw_put)" ] || bad "both, no copy: back without internet: $(nk_is)"
+  run again openmower
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean || bad "both, no copy: back once there's internet: $(nk_is)"
+  # neither firmware on: OpenMower there again and its card says it, once more by hand, the planner kept
+  nkfw_fresh
+  printf '1\n1\n1\n1\n1\n1\n' > /fake/flash
+  (
+    # (the planner without an answer then either)
+    seen() { if [ "$1" = openmower ]; then om_seen "$@"; else [ "$(cat /fake/board)" != none ]; fi; }
+    run nokeep openmower
+  )
+  [ "$(get openmower)" = "error fw" ] && [ "$(get openmower_fw_put)" = "old v1.6.1 v1.5.0" ] && [ -z "$(get nokeep_openmower)$(get nokeep_fw)$(noted)" ] &&
+    [ "$(id om)" = sha256:om ] && running pl && [ -e /st/fw/v1.5.0.bin ] || bad "both, no copy: neither firmware on: $(nk_is)"
+  fw_again
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean || bad "both, no copy: by hand: $(nk_is)"
+  # the power gone: while the new firmware goes on, right after it, and while the one before does. on from there
+  nk_cut() {
+    nkfw_fresh
+    ( eval "$1() { exit 9; }"; run nokeep openmower ) > /dev/null 2>&1
+    [ "$1" != fw_send ] || echo none > /fake/board
+    : > /fake/calls
+  }
+  nk_cut fw_send
+  [ "$(get nokeep_fw)" = "none v1.6.1 v1.5.0" ] && nokeep_busy && ! fw_due || bad "both, no copy: cut short, not noted: $(nk_is)"
+  run start openmower
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && nk_clean && called '^flash v1.6.1' || bad "both, no copy: on after it was cut short: $(nk_is)"
+  nk_cut nokeep_build
+  [ "$(get nokeep_fw)" = "new v1.6.1 v1.5.0" ] || bad "both, no copy: its firmware on, not noted: $(nk_is)"
+  run start openmower
+  new_runs && nk_clean && ! called '^flash' || bad "both, no copy: on already, put on once more: $(nk_is)"
+  nk_cut fw_send
+  status nokeep_openmower back "$(get nokeep_openmower | cut -d' ' -f2-5)" sha256:new
+  run start openmower
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && ! called '^flash v1.6.1' || bad "both, no copy: cut short on the way back: $(nk_is)"
   rm -f /fake/flash /fake/board /fake/up
   exit "$fails"
 ) || fails=$((fails + $?))
@@ -2475,8 +2614,9 @@ BX
 rm -rf /fake/bx
 status openmower_needs
 fi
+fi
 
-if [ "$only" = all ] || [ "$only" = os ]; then
+if on os; then
 # --- MowBite OS instead of OpenMower ---
 # (OpenMower om r/om:edge of 5.8 GB with its broker omq in its stack, the planner pl built on it, MowBite mb. the OS's
 # image r/os:t1 of 230 MB packed, its stack's files in /fake/osimg, its compose as a function: config says the targets
@@ -3949,7 +4089,7 @@ echo '{"current_state":"idle_docked","is_charging":1}' > /fake/state
 called '^rmi r/u:1' && ! called '^rmi r/loc:1' || bad "os: cleared an image built here: $(grep '^rmi' /fake/calls | tr '\n' '|')"
 fi
 
-if [ "$only" = all ] || [ "$only" = count ]; then
+if on count; then
 # the count: once a day with its id kept, the model picked or else HARDWARE_PLATFORM, the updater's release or commit,
 # MowBite's version when it's a part here, nothing on a MowBite OS host or on the way there, nothing and its id deleted
 # with the owner's count 0

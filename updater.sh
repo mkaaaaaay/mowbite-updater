@@ -433,6 +433,7 @@ find_parts() {
   # (left by a stop right before such an update started)
   if ! nokeep_busy; then
     status nokeep_holders
+    status nokeep_fw
     [ -n "$(get pending_openmower)" ] || status openmower_fw_check
   fi
   if { exists "$OM" || gone "$OM"; } && in_compose "$OM"; then
@@ -959,6 +960,8 @@ layers_full() {
     wait
   )
 }
+# the MB the layers on stdin from repository $1 take unpacked, $2 of them. nothing when one has no answer: that isn't none
+full_mb() { layers_full "$1" | awk -v want="$2" '$1 > 0 {s += $1; got++} END {if (got + 0 == want) printf "%d\n", s / 1048576}'; }
 # the MB the newest image of ref $1 needs: its layers from the first one on that no image here starts with. nothing when
 # they can't be had: then there's no telling, and that's no room. from the file $2 when they were just looked up
 need_mb() {
@@ -969,9 +972,7 @@ need_mb() {
   if [ -s "${2:-}" ]; then cat "$2"; else layers "$1"; fi > "$sizes"
   if [ -s "$ids" ] && [ "$(wc -l < "$ids")" -eq "$(wc -l < "$sizes")" ]; then
     n=$(all_layers | awk 'FNR == NR {id[n = NR] = $1; next} {for (i = 1; i <= n && $(i + 1) "" == id[i]; i++); if (i > m) m = i} END {print m ? m : 1}' "$ids" -)
-    # (a layer without an answer isn't none)
-    tail -n "+$n" "$sizes" | layers_full "$(repo_of "$1")" |
-      awk -v want=$(($(wc -l < "$sizes") + 1 - ${n:-0})) '$1 > 0 {s += $1; got++} END {if (got + 0 == want) printf "%d\n", s / 1048576}'
+    tail -n "+$n" "$sizes" | full_mb "$(repo_of "$1")" $(($(wc -l < "$sizes") + 1 - ${n:-0}))
   fi
   rm -f "$ids" "$sizes"
 }
@@ -1035,7 +1036,7 @@ seen() {
   local c end ok how started s board='' fw=
   fw_failed=
   # (with other firmware on the board: that one has to answer too)
-  [ "$1" != openmower ] || board=$(get openmower_fw_put)
+  [ "$1" != openmower ] || board=$(get openmower_fw_put)$(get nokeep_fw)
   c=$(box "$1")
   how=$(check_of "$1")
   # (a healthcheck may take a while between its tries)
@@ -1655,9 +1656,18 @@ fw_load() {
   docker image inspect "$FW_BOOT" > /dev/null 2>&1 || timeout $T_PULL docker pull -q "$FW_BOOT" > /dev/null 2>&1 ||
     { log "openmower: $FW_BOOT can't be downloaded"; return 1; }
 }
+# the same before anything is touched: nothing of it stays when one can't be had
+fw_fetch() { fw_load "$@" && return; fw_done; outcome openmower error fw_load; return 1; }
+# the firmwares $1... and the tool still here, else downloaded again
+fw_ready() {
+  local t
+  for t; do [ -s "$STATE/fw/$t.bin" ] || { fw_load "$@"; return; }; done
+  docker image inspect "$FW_BOOT" > /dev/null 2>&1 || fw_load "$@"
+}
 # nothing of it needed any more
 fw_done() {
   status openmower_fw_put
+  status nokeep_fw
   rm -rf "$STATE/fw"
   docker rmi "$FW_BOOT" > /dev/null 2>&1
 }
@@ -1683,6 +1693,8 @@ while time.time() < end:
             if rx.recvfrom(1024)[0].strip().endswith(b"application-mode"): sys.exit(0)
     except socket.timeout: pass
 sys.exit(1)'
+# the board answers with its firmware running
+fw_answers() { fw_tool --entrypoint python "$FW_BOOT" -c "$FW_ASK" >> "$LOG"; }
 # the tool with $1... on the host's network, gone after its time whatever it does
 fw_tool() {
   local rc
@@ -1704,7 +1716,7 @@ fw_send() {
     rc=$?
     tr '\r' '\n' < "$STATE/fw/said" | grep -v '%|\|^Timeout\|^$' >> "$LOG"
     if [ $rc -eq 0 ]; then
-      fw_tool --entrypoint python "$FW_BOOT" -c "$FW_ASK" >> "$LOG" && return 0
+      fw_answers && return 0
       log "openmower: all of the firmware sent, but it doesn't run"
     fi
     ! grep -q '^Sent SHA256' "$STATE/fw/said" || sent=1
@@ -1754,7 +1766,7 @@ fw_again() {
     return 1
   fi
   progress openmower prepare
-  if { [ ! -s "$STATE/fw/$put.bin" ] || ! docker image inspect "$FW_BOOT" > /dev/null 2>&1; } && ! fw_load "$put"; then
+  if ! fw_ready "$put"; then
     outcome openmower error fw_load
     return 1
   fi
@@ -2021,10 +2033,10 @@ pf_backed() {
 update_openmower() {
   local ref repo before old_version want target remote need free back rc prev d pd at p ph='' both=''
   [ "$(kind openmower)" = openmower ] || return 0
-  # (the board without a firmware that runs: that first, by hand)
-  [ -z "$(get openmower_fw_put)" ] || { log "openmower: the firmware has to go onto the board first"; return 0; }
   # (its update without a copy: on from where it is)
   ! nokeep_busy || { nokeep_on; return; }
+  # (the board without a firmware that runs: that first, by hand)
+  [ -z "$(get openmower_fw_put)" ] || { log "openmower: the firmware has to go onto the board first"; return 0; }
   status openmower_nokeep
   progress openmower prepare
   running "$OM" || { log "openmower: not running, left as it is"; outcome openmower stopped; return 0; }
@@ -2104,18 +2116,13 @@ update_openmower() {
   if [ -z "$need" ] || [ -z "$free" ] || [ $((need + 1024)) -gt "$free" ]; then
     log "openmower: not enough room for $target (needs ${need:-?} MB and 1 GB to spare, ${free:-?} MB free), it stays as it is"
     outcome openmower nospace "${need:-?}" "${free:-?}"
-    [ -z "$both" ] || return 1
     # (without a copy of the version that runs: offered on its card, done when asked for)
-    [ -z "$NOKEEP" ] || { nokeep_openmower "$target" "$before" "$ref" "$repo" "$remote"; return; }
-    nokeep_look "$target" "$before" "$ref" "$repo"
+    [ -z "$NOKEEP" ] || { nokeep_openmower "$target" "$before" "$ref" "$repo" "$remote" "$both"; return; }
+    nokeep_look "$target" "$before" "$ref" "$repo" "$both"
     return 1
   fi
   # shellcheck disable=SC2086
-  if [ -n "$both" ] && ! fw_load $both; then
-    fw_done
-    outcome openmower error fw_load
-    return 1
-  fi
+  [ -z "$both" ] || fw_fetch $both || return 1
   back=$(keep_back "$repo" "$before" openmower)
   [ -n "$back" ] || { log "openmower: the version before can't be kept, nothing changed"; outcome openmower error keep; return 1; }
   log "openmower: kept the version before as $back"
@@ -2322,11 +2329,11 @@ back_openmower() {
 
 # OpenMower's new version ($1) without room next to the one that runs ($2, under its tag $3 from repository $4): whether
 # that one can go first, for its card. nk_prev its way back, nk_holders the images with a layer of it the new one hasn't,
-# nk_parts and nk_wants the builds on them ("<part> <commit> <name> <how>" a line)
-# form: status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or ->
+# nk_parts and nk_wants the builds on them ("<part> <commit> <name> <how>" a line). $5: the firmwares that go with it
+# form: status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or -> [<the new firmware> <the one put on when it goes back>]
 # form: status openmower_nokeep no prev|env|registry|holders|room <MB needed> <MB there>|box <container>|base <part>|github <part>
 nokeep_look() {
-  local target="$1" before="$2" ref="$3" repo="$4" new only has need c p w back='' all
+  local target="$1" before="$2" ref="$3" repo="$4" both="$5" new only has need c p w back='' all
   nk_holders=
   nk_parts=
   nk_wants=
@@ -2338,11 +2345,13 @@ nokeep_look() {
   if [ ! -s "$STATE/layers" ] || [ "$new" = " " ]; then status openmower_nokeep no registry; return 1; fi
   only=$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$before" 2>/dev/null |
     awk -v n="$new" '{for (i = 1; i <= NF; i++) if (!index(n, " " $i " ")) printf "%s ", $i}')
-  # (what's free, the build cache and the image that runs against the new one's layers x5 and 1 GB more)
+  # (what's free, the build cache and the image that runs against the new one's layers unpacked and 1 GB more)
   has=$(free_mb)
   has=$((${has:-0} + $(sed -n 's/^cache //p' "$STATE/room" 2>/dev/null | grep -x '[0-9][0-9]*' || echo 0) / 1048576))
   [ -z "$only" ] || has=$((has + $(image_bytes "$before") / 1048576))
-  need=$(pull_mb "$STATE/layers")
+  need=$(full_mb "$repo" "$(wc -l < "$STATE/layers")" < "$STATE/layers")
+  if [ -z "$need" ]; then status openmower_nokeep no registry; return 1; fi
+  need=$((need + 1024))
   if [ -z "$only" ] || [ "$has" -lt "$need" ]; then status openmower_nokeep no room "$need" "$has"; return 1; fi
   nk_holders=$(holders_of "$only")
   if ! printf '%s\n' "$nk_holders" | grep -qxF -- "$before"; then status openmower_nokeep no holders; return 1; fi
@@ -2360,9 +2369,10 @@ nokeep_look() {
     back="$back,$(ref_of "$c")"
   done
   all=$(for c in $nk_holders; do tags_of "$c"; done | tr ' ' '\n' | grep . | sort -u)
+  # shellcheck disable=SC2086
   status openmower_nokeep yes "$(layers_mb "$STATE/layers")" \
     "$(printf '%s' "$nk_parts" | sed 's/^ //; s/ /,/g' | grep . || echo -)" "${back:--}" \
-    "$(printf '%s\n' "$all" | awk -v k=",$back," 'NF && !index(k, "," $0 ",")' | tr '\n' ',' | sed 's/,$//' | grep . || echo -)"
+    "$(printf '%s\n' "$all" | awk -v k=",$back," 'NF && !index(k, "," $0 ",")' | tr '\n' ',' | sed 's/,$//' | grep . || echo -)" $both
 }
 # the images with any of the layers $1 (ids)
 holders_of() {
@@ -2423,6 +2433,9 @@ nokeep_off() {
   [ -z "${1:-}" ] || for p in $(noted); do status "gone_$p"; done
   exists "$OM" && status gone_openmower
   status nokeep_openmower
+  # (its firmwares go too, unless one still has to go on by hand)
+  status nokeep_fw
+  [ -n "$(get openmower_fw_put)" ] || [ ! -e "$STATE/fw" ] || fw_done
   status nokeep_holders
   status nokeep_lack
   status openmower_missing
@@ -2434,38 +2447,38 @@ nokeep_open() { [ "$1" = openmower ] && nokeep_busy; }
 
 # asked for: the offer, the dock, the hold, its data and its way back checked once more, all it needs noted, then on
 nokeep_openmower() {
-  local target="$1" before="$2" ref="$3" repo="$4" remote="$5" p ok=1 fw=on
+  local target="$1" before="$2" ref="$3" repo="$4" remote="$5" both="$6" p ok=1 fw=on why=
   check_room
-  if ! nokeep_look "$target" "$before" "$ref" "$repo"; then
+  if ! nokeep_look "$target" "$before" "$ref" "$repo" "$both"; then
     log "openmower: not without a copy either ($(get openmower_nokeep | cut -d' ' -f2-)), it stays as it is"
     return 1
   fi
-  hold openmower || { outcome openmower error hold; return 1; }
-  if ! docked; then
-    unhold
-    log "openmower: the mower left the dock, it stays as it is"
-    return 2
+  # shellcheck disable=SC2086
+  [ -z "$both" ] || fw_fetch $both || return 1
+  if ! hold openmower; then why=hold; elif ! docked; then why=dock; elif ! keep_data openmower update; then why=data; else
+    # (the motors kept off for the firmware already: not the new version's doing)
+    fw_blocked && fw=off
+    # the last word before anything goes: the version that runs still in its registry
+    in_registry "$nk_prev" || why=registry
   fi
-  if ! keep_data openmower update; then
+  if [ -n "$why" ]; then
     unhold
-    outcome openmower error data
-    return 1
-  fi
-  # (the motors kept off for the firmware already: not the new version's doing)
-  fw_blocked && fw=off
-  # the last word before anything goes: the version that runs still in its registry
-  if ! in_registry "$nk_prev"; then
-    unhold
-    log "openmower: $nk_prev can't be had from its registry right now, nothing deleted"
-    outcome openmower error registry
+    [ -z "$both" ] || fw_done
+    case $why in
+    dock) log "openmower: the mower left the dock, it stays as it is"; return 2 ;;
+    registry) log "openmower: $nk_prev can't be had from its registry right now, nothing deleted" ;;
+    esac
+    outcome openmower error "$why"
     return 1
   fi
   for p in $nk_parts openmower; do gone_note "$p" "$(printf '%s' "$nk_wants" | sed -n "s/^$p //p")" || ok=; done
   status openmower_fw_check "$fw"
   # shellcheck disable=SC2086
   status nokeep_holders $nk_holders
+  # shellcheck disable=SC2086
+  [ -z "$both" ] || status nokeep_fw old $both
   status nokeep_openmower rm "$target" "$nk_prev" "$ref" "${remote:--}"
-  if [ -z "$ok" ] || ! nokeep_busy || [ -z "$(get nokeep_holders)" ]; then
+  if [ -z "$ok" ] || ! nokeep_busy || [ -z "$(get nokeep_holders)" ] || { [ -n "$both" ] && [ -z "$(get nokeep_fw)" ]; }; then
     nokeep_off all
     unhold
     log "openmower: what it needs to finish can't be noted, nothing deleted"
@@ -2507,6 +2520,8 @@ nokeep_rm() {
     [ -n "$c" ] && exists "$c" || continue
     box_rm "$c" || { log "$p: its container $c can't be removed"; why=remove; break; }
   done
+  # (with new firmware: the board found the way it's sent there, OpenMower gone)
+  [ -n "$why" ] || [ -z "$(get nokeep_fw)" ] || fw_answers || why=fw_board
   # (the last word before the images go, also when it goes on after a stop)
   [ -n "$why" ] || in_registry "$(get nokeep_openmower | cut -d' ' -f3)" || why=registry
   if [ -n "$why" ]; then
@@ -2551,14 +2566,38 @@ nokeep_drop() {
   status nokeep_openmower new "$(get nokeep_openmower | cut -d' ' -f2-)"
   status nokeep_holders
 }
+# the board's firmware for the way it goes ($1 new or back), OpenMower's image for it here and not started yet: put on
+# unless the board has it. 1 when it didn't go on
+# form: status nokeep_fw old|new|none <the new firmware> <the one before>: which the board has, none while one goes on
+nokeep_board() {
+  local want=old put has
+  # shellcheck disable=SC2046
+  set -- "$1" $(get nokeep_fw)
+  put=$4
+  if [ "$1" = new ]; then want=new put=$3; fi
+  [ "$2" != "$want" ] || return 0
+  if exists "$OM" && ! fw_stop; then return 1; fi
+  status nokeep_fw none "$3" "$4"
+  fw_send "$put"
+  # (2, none of it on the board: it has what it had)
+  case $? in 0) has=$want ;; 1) has=none ;; *) has=$2 ;; esac
+  status nokeep_fw "$has" "$3" "$4"
+  [ "$has" = "$want" ]
+}
 # downloaded, the builds that ran on it built again, all started and seen running, else the one before the same way.
 # one already there only while it doesn't mow
 nokeep_go() {
-  local way target prev ref remote new why pull tag left d n fw='' data=''
+  local way target prev ref remote new why pull tag left d n both lost='' fw='' data=''
   # shellcheck disable=SC2046
   set -- $(get nokeep_openmower)
   way=$1 target=$2 prev=$3 ref=$4 remote=$5 new=${6:--} why=${7:-}
   [ "$remote" != - ] || remote=
+  both=$(get nokeep_fw | cut -d' ' -f2-)
+  # (the version before started by hand)
+  if [ "$way" = new ] && exists "$OM" && digests "$(image_of "$OM")" | tr ' ' '\n' | grep -qxF "$prev"; then
+    way=back
+    why=hand
+  fi
   if [ "$way" = back ]; then pull=$prev tag=$ref; else pull=$target tag=$target; fi
   if exists "$OM"; then
     # (no broker while its container doesn't run: none to hold the schedule on, and nothing drives the mower)
@@ -2604,30 +2643,38 @@ nokeep_go() {
       return 1
     fi
   fi
-  nokeep_build "$tag"
+  nk_lack=
+  fw_failed=
+  if [ -n "$both" ]; then
+    # shellcheck disable=SC2086
+    if ! fw_ready $both; then
+      nokeep_missing
+      return 1
+    fi
+    nokeep_board "$way" || lost=1
+  fi
+  # (without firmware on the board OpenMower can't answer: the new one isn't started, the one before not waited for)
+  [ "$way$lost" = new1 ] || nokeep_build "$tag"
   # (held anew right before its start where a broker answers, nothing drives the mower meanwhile)
-  if ! exists "$OM"; then
+  if [ -z "$lost" ] && ! exists "$OM"; then
     unhold
     hold openmower || log "openmower: MowBite's schedule isn't held, started all the same"
   fi
-  if restart openmower "$(id_of "$tag")"; then
+  if [ -z "$lost" ] && restart openmower "$(id_of "$tag")"; then
     nokeep_off
-    # (the version before started by hand under the same tag)
-    if [ "$way" = new ] && digests "$(image_of "$OM")" | tr ' ' '\n' | grep -qxF "$prev"; then
-      way=back
-      why=hand
-    fi
     if [ "$way" = new ]; then
       status openmower_fw
-      status openmower_prev "$prev"
-      log "openmower: updated to $target, without a copy of the version before"
-      outcome openmower updated "$(now)" "${target##*:}"
+      # (not after new firmware: the way back would need the old one too)
+      [ -z "$both" ] || prev=
+      status openmower_prev ${prev:+"$prev"}
+      log "openmower: updated to $target${both:+ with firmware ${both% *}}, without a copy of the version before"
+      outcome openmower updated "$(now)" "${target##*:}" ${both:+"${both% *}"}
       status openmower_available no "$target"
       nokeep_seen
       rebuild_on_om "$target" new
       return
     fi
-    [ -z "$(get openmower_fw)" ] || fw=1
+    if [ -n "$both" ]; then fw=both; elif [ -n "$(get openmower_fw)" ]; then fw=firmware; fi
     # (its data in a format the new version raised: back as it was before the update)
     if d=$(newer_data openmower); then
       if put_data openmower "$d" && restart_same openmower; then data=data; else data=failed; fi
@@ -2637,18 +2684,24 @@ nokeep_go() {
     elif [ -n "$why" ]; then
       outcome openmower rolled_back "$why"
     else
-      outcome openmower rolled_back ${fw:+"firmware"} ${data:+"$data"}
+      outcome openmower rolled_back ${fw:+"$fw"} ${data:+"$data"}
     fi
     nokeep_seen
     rebuild_on_om "$ref" new
     return 1
   fi
   if [ "$way" = back ]; then
+    if [ -n "$lost" ]; then
+      start_part openmower
+      if d=$(newer_data openmower) && put_data openmower "$d"; then start_part openmower; fi
+    fi
     # (one compose couldn't make is tried again)
     exists "$OM" || { nokeep_missing; return 1; }
     log "openmower: the version before didn't run either"
+    # (its firmware not on or not answering: once more by hand)
+    if [ -n "$both" ] && { [ -n "$lost" ] || { running "$OM" && ! board_on; }; }; then status openmower_fw_put old "$both"; fi
     nokeep_off
-    outcome openmower error rollback
+    if [ -n "$(get openmower_fw_put)" ]; then outcome openmower error fw; else outcome openmower error rollback; fi
     nokeep_seen
     rebuild_on_om "$ref" new
     return 1
@@ -2666,7 +2719,8 @@ nokeep_go() {
     log "openmower: $target not seen running without$nk_lack after $n looks"
   fi
   # the new version didn't run: left out as after any update, the one before from its registry again
-  fw=$fw_failed
+  # (with its firmware: not for the one that ran before)
+  [ -n "$both" ] || fw=$fw_failed
   new=$(id_of "$target")
   left=$new
   d=$(om_digests "$new" "$(repo_of "$target")" "$remote")
@@ -2715,7 +2769,8 @@ nokeep_seen() {
     exists "$c" || continue
     # shellcheck disable=SC2046
     set -- $(gone_of "$c" | cut -d' ' -f6-)
-    if seen "$p" "$(id_of "$(ref_of "$c")")"; then
+    # (OpenMower without firmware on the board: nothing to see it by, it stays)
+    if [ -n "$(get openmower_fw_put)" ] || seen "$p" "$(id_of "$(ref_of "$c")")"; then
       build_done "$p" "${1:-}" "${2:-}" "${3:-}" "$(base_of "$c")"
       log "$p: running again"
     else
@@ -4966,7 +5021,8 @@ tidy() {
   # (a test on a pc with images and builds of its own: PRUNE=0)
   if [ "${PRUNE:-1}" != 0 ]; then
     alive
-    freed=$(docker image prune -f 2>/dev/null | sed -n 's/^Total reclaimed space: //p')
+    # (the firmware's tool has no tag and may still be needed)
+    [ -n "$(get openmower_fw_put)$(get nokeep_fw)" ] || freed=$(docker image prune -f 2>/dev/null | sed -n 's/^Total reclaimed space: //p')
     alive
     cache=$(docker builder prune -f 2>/dev/null | sed -n 's/^Total: *//p')
   fi
@@ -5227,7 +5283,12 @@ run() {
   MANUAL=
   NOKEEP=
   BOTH=
-  case $why in request) MANUAL=1 ;; nokeep) MANUAL=1 NOKEEP=1 ;; both) MANUAL=1 BOTH=1 ;; esac
+  case $why in
+  request) MANUAL=1 ;;
+  # (with the firmware only when the offer said so)
+  nokeep) MANUAL=1 NOKEEP=1 BOTH=$(get openmower_nokeep | cut -d' ' -f7) ;;
+  both) MANUAL=1 BOTH=1 ;;
+  esac
   waited=
   for p in $parts; do
     # (built on OpenMower's new version in this run already)

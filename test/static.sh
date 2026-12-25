@@ -20,7 +20,15 @@ if [ $sc = 0 ]; then ok shellcheck; else bad shellcheck; fi
 if node --check www/app.js; then ok app.js; else bad app.js; fi
 if node test/page.js; then ok page.js; else bad page.js; fi
 if sh test/data.sh; then ok data.sh; else bad data.sh; fi
-if sh test/logic.sh; then ok logic.sh; else bad logic.sh; fi
+# (its parts at once, each in a container of its own)
+parts=$(mktemp -d)
+for p in $(sed -n 's/^if on \(.*\); then$/\1/p' test/logic.sh | tr ' ' '\n' | sort -u); do
+  { sh test/logic.sh "$p" > "$parts/$p" 2>&1 || echo "$p: failed" >> "$parts/$p"; } &
+done
+wait
+cat "$parts"/*
+if ! grep -q ': failed$' "$parts"/*; then ok logic.sh; else bad logic.sh; fi
+rm -rf "$parts"
 if python3 -c "import ast; ast.parse(open('test/gate.py').read())"; then ok gate.py; else bad gate.py; fi
 if python3 -c "import ast; ast.parse(open('test/github.py').read())"; then ok github.py; else bad github.py; fi
 
