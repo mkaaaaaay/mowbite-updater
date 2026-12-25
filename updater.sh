@@ -1142,7 +1142,12 @@ settle() {
       keep_change "$p"
       [ -z "$x" ] || fw_done
       status "pending_$p"
-      outcome "$p" updated "$(now)"
+      if [ -n "$x" ]; then
+        x=${x#* }
+        outcome "$p" updated "$(now)" "$(ref_of "$OM" | sed 's/.*://')" "${x%% *}"
+      else
+        outcome "$p" updated "$(now)"
+      fi
       if [ "$p" = openmower ]; then
         status openmower_fw_check
         status openmower_fw

@@ -2297,7 +2297,7 @@ status openmower_line
   half
   [ "$(mower)" = "0 unknown" ] && [ "$(get openmower_fw_put)" = "new v1.6.1 v1.5.0" ] && fw_due || bad "both: cut short, not noted: $(get openmower_fw_put)"
   settle
-  [ "$(get openmower | cut -d' ' -f1)" = updated ] && new_runs && clean && ! fw_due || bad "both: on after it was cut short: $(now_is)"
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && clean && ! fw_due || bad "both: on after it was cut short: $(now_is)"
   [ -z "$(get openmower_prev)" ] || bad "both: on after it was cut short, a way back that needs the old firmware: $(get openmower_prev)"
   half
   printf '1\n1\n1\n' > /fake/flash
@@ -2312,7 +2312,7 @@ status openmower_line
   echo v1.6.1 > /fake/board
   compose 1 om up -d svc
   settle
-  new_runs && clean && ! called '^flash' || bad "both: on already, put on once more: $(now_is)"
+  [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && clean && ! called '^flash' || bad "both: on already, put on once more: $(now_is)"
   # (started by hand and out of the dock meanwhile: later)
   half
   status openmower_fw_put old v1.6.1 v1.5.0
