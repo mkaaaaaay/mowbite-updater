@@ -4450,7 +4450,8 @@ room_free() {
   check_room
   alive
   if [ "$1" = img ]; then
-    kind=$(awk -v i="$2" '$1 == "img" && $2 == i {print $5}' "$STATE/room" 2> /dev/null)
+    # (as text: 5580e1803025 is a number to awk, infinite, and not even itself)
+    kind=$(awk -v i="$2" '$1 == "img" && $2 "" == i "" {print $5}' "$STATE/room" 2> /dev/null)
     [ -n "$kind" ] || { room_no "$what" gone "$2 not deleted, it isn't on the list any more"; return 0; }
   fi
   case $kind in os | openmower)

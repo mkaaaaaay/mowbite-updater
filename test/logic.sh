@@ -3241,6 +3241,18 @@ alone os os_switch openmower
 [ "$(get os | cut -d' ' -f1,3-)" = "back old" ] && on_om && no_notes || bad "os: the tap after didn't go on: $(get os)"
 # back on OpenMower: the OS's image offered to make room only while nothing of the OS goes on, deleted with its
 # containers only with the mower still, its stack's files kept
+# an image whose id looks like a number
+(
+  check_room() { printf 'img 012e00000001 1 r/n:1 rollback\nimg 5580e1803025 1 r/n:2 unused\n' > "$STATE/room"; }
+  docker() { echo "docker $*" >> /fake/calls; }
+  : > /fake/calls
+  room_free img 5580e1803025
+  [ "$(get freed | cut -d' ' -f1,2)" = "img:5580e1803025 done" ] && [ "$(grep -c '^docker rmi' /fake/calls)" = 1 ] && grep -qx 'docker rmi r/n:2' /fake/calls ||
+    bad "an image with an id like a number not deleted: $(get freed), $(cat /fake/calls)"
+  room_free img 12e000000001
+  [ "$(get freed | cut -d' ' -f1,2,4)" = "img:12e000000001 refused gone" ] || bad "another image taken for it: $(get freed)"
+  exit "$fails"
+) || fails=$?
 echo '<none> sha256:os' > /fake/rows/r_os
 (
   check_room() { { echo "cache 0"; for i in $(os_spare); do echo "img ${i#sha256:} 241172480 r/os:t1 os"; done; } > "$STATE/room"; }
