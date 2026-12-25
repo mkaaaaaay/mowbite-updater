@@ -2807,7 +2807,7 @@ nokeep_never() {
 nokeep_missing() {
   local n next=-
   n=$(get openmower_missing | cut -d' ' -f1 | grep -x '[0-9][0-9]*' || echo 0)
-  case $WHY in again) n=$((n + 1)) ;; request | nokeep) n=0 ;; esac
+  case $WHY in again) n=$((n + 1)) ;; request | nokeep*) n=0 ;; esac
   [ "$n" -lt "$NOKEEP_TRIES" ] && next=$(($(now) + NOKEEP_EVERY))
   # shellcheck disable=SC2046
   status openmower_missing "$n" "$next" $(get nokeep_openmower | cut -d' ' -f1-4) "$(label "$OM" project.working_dir | grep . || echo -)"
@@ -5259,8 +5259,8 @@ check_all() {
 
 # the parts asked for (all: every one), OpenMower first (builds start from it), the rest in their order. the ones that
 # wait for the dock only with the mower idle there, asked before each again. 2 when one had to wait for that. why:
-# request, night, nokeep and both (OpenMower without a copy or with the board's firmware, asked for), again and start (its
-# download tried again)
+# request, night, nokeep, both and nokeep_both (OpenMower without a copy, with the board's firmware, asked for), again
+# and start (its download tried again)
 run() {
   local why="$1" parts="" p waited was did=
   shift
@@ -5285,8 +5285,8 @@ run() {
   BOTH=
   case $why in
   request) MANUAL=1 ;;
-  # (with the firmware only when the offer said so)
-  nokeep) MANUAL=1 NOKEEP=1 BOTH=$(get openmower_nokeep | cut -d' ' -f7) ;;
+  nokeep) MANUAL=1 NOKEEP=1 ;;
+  nokeep_both) MANUAL=1 NOKEEP=1 BOTH=1 ;;
   both) MANUAL=1 BOTH=1 ;;
   esac
   waited=
@@ -5506,7 +5506,7 @@ while :; do
         ;;
       self) self=1 ;;
       # (OpenMower without a copy of the version that runs, checked by the interface: only one that's offered)
-      nokeep) [ "$(kind "$a")" = openmower ] && ! os_busy && nokeep=1 ;;
+      nokeep | nokeep_both) [ "$(kind "$a")" = openmower ] && ! os_busy && nokeep=$w ;;
       # (OpenMower with the board's firmware, checked by the interface: only one that's offered)
       both) [ "$(kind "$a")" = openmower ] && ! os_busy && withfw=1 ;;
       # (the board's firmware once more, after a way back that failed)
@@ -5571,7 +5571,7 @@ while :; do
       update_self manual
       status after_self
     fi
-    [ -z "$nokeep" ] || run nokeep openmower
+    [ -z "$nokeep" ] || run "$nokeep" openmower
     [ -z "$withfw" ] || run both openmower
     if [ -n "$parts" ]; then
       # shellcheck disable=SC2086

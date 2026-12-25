@@ -1624,7 +1624,11 @@ cgi nokeep=openmower
 status openmower_nokeep yes 201 planner r/om:edge -
 cgi nokeep=planner
 cgi nokeep=openmower
-[ "$(cat /fake/req 2> /dev/null)" = "nokeep openmower" ] || bad "nokeep: the interface took $(cat /fake/req 2> /dev/null | tr '\n' '|')"
+cgi nokeep_both=openmower
+status openmower_nokeep yes 201 planner r/om:edge - v1.6.1 v1.5.0
+cgi nokeep=openmower
+cgi nokeep_both=openmower
+[ "$(tr '\n' '|' < /fake/req 2> /dev/null)" = "nokeep openmower|nokeep_both openmower|" ] || bad "nokeep: the interface took $(cat /fake/req 2> /dev/null | tr '\n' '|')"
 # picked: only what's offered or picked before
 status candidates "x1 x2"
 printf 'picked omq,x1' | CONTENT_LENGTH=13 cgi conf
@@ -2397,30 +2401,29 @@ if on firmware; then
   back_runs() { [ "$(id om)" = sha256:om ] && running om && running pl && [ "$(get planner_base_id)" = sha256:om ] && [ "$(cat /fake/board)" = v1.5.0 ]; }
   nk_is() { echo "$(now_is), $(grep '^nokeep_\|^openmower_fw_put\|^openmower_missing' /st/status | tr '\n' '|')"; }
   # (OpenMower deleted, its download failed)
-  nkfw_missing() { nkfw_fresh; : > /fake/pull_fail; run nokeep openmower; rm /fake/pull_fail; }
+  nkfw_missing() { nkfw_fresh; : > /fake/pull_fail; run nokeep_both openmower; rm /fake/pull_fail; }
   nkfw_fresh
   [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ "$(get openmower_nokeep)" = "yes 201 planner r/om:edge,r/pl:edge r/pl:before-1 v1.6.1 v1.5.0" ] && old_runs && clean ||
     bad "both, no copy: not offered: $(get openmower_nokeep), $(nk_is)"
-  run nokeep openmower
+  run nokeep_both openmower
   [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && nk_clean || bad "both, no copy: not updated: $(nk_is)"
   [ -z "$(get openmower_prev)" ] || bad "both, no copy: a way back that needs the old firmware: $(get openmower_prev)"
   called '^load v1.6.1 v1.5.0' && [ "$(first '^load')" -lt "$(first 'compose om rm')" ] && [ "$(first 'compose om rm')" -lt "$(first '^rmi r/om:edge')" ] &&
     [ "$(first '^pull r/om:edge')" -lt "$(first '^flash v1.6.1')" ] && [ "$(first '^flash')" -lt "$(first 'compose pl .* build svc')" ] && [ "$(first '^flash')" -lt "$(first 'compose om up -d')" ] &&
     [ "$(grep -c '^flash' /fake/calls)" = 1 ] || bad "both, no copy: not in its order: $(grep '^load\|^compose\|^rmi\|^pull\|^flash' /fake/calls | tr '\n' '|')"
-  # (offered without firmware, and a version that needs it since: not with it)
+  # (asked for without the firmware, as an app does that doesn't know of it, or a version that needs it since: nothing)
   nkfw_fresh
-  status openmower_nokeep yes 201 planner r/om:edge,r/pl:edge -
   run nokeep openmower
   [ "$(get openmower)" = "error firmware" ] && old_runs && ! called '^flash\|^load\|^compose' || bad "both, no copy: the firmware without asking for it: $(nk_is)"
   # nothing deleted without the firmwares, or when the board isn't found with OpenMower gone
   nkfw_fresh
   : > /fake/fw_away
-  run nokeep openmower
+  run nokeep_both openmower
   [ "$(get openmower)" = "error fw_load" ] && old_runs && nk_clean && ! called '^compose\|^rmi r/' || bad "both, no copy: a firmware not loaded: $(nk_is)"
   (
     fw_answers() { return 1; }
     nkfw_fresh
-    run nokeep openmower
+    run nokeep_both openmower
     [ "$(get openmower)" = "error fw_board" ] && old_runs && nk_clean && ! called '^rmi r/\|^flash\|^pull' || bad "both, no copy: the board not found: $(nk_is)"
     exit "$fails"
   ) || fails=$((fails + $?))
@@ -2447,17 +2450,17 @@ if on firmware; then
   # the firmware doesn't go on, or the new version doesn't run: the version before from its registry, then its firmware
   nkfw_fresh
   printf '1\n1\n1\n' > /fake/flash
-  run nokeep openmower
+  run nokeep_both openmower
   [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && [ "$(first '^pull r/om@')" -lt "$(first '^flash v1.5.0')" ] && [ "$(get openmower_failed | cut -d' ' -f1)" = sha256:new ] ||
     bad "both, no copy: its firmware never on: $(nk_is)"
   nkfw_fresh
   printf '2\n2\n2\n' > /fake/flash
-  run nokeep openmower
+  run nokeep_both openmower
   [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && ! called '^flash v1.5.0' || bad "both, no copy: no board found: $(nk_is)"
   (
     fits() { [ "$(id om):$(cat /fake/board)" = sha256:om:v1.5.0 ]; }
     nkfw_fresh
-    run nokeep openmower
+    run nokeep_both openmower
     [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean && [ -z "$(get openmower_fw)" ] || bad "both, no copy: the new one doesn't run: $(nk_is)"
     exit "$fails"
   ) || fails=$((fails + $?))
@@ -2465,7 +2468,7 @@ if on firmware; then
   nkfw_fresh
   printf '1\n1\n1\n' > /fake/flash
   : > /fake/back_fail
-  run nokeep openmower
+  run nokeep_both openmower
   rm /fake/back_fail
   [ "$(get openmower)" = "error missing" ] && [ "$(get nokeep_fw)" = "none v1.6.1 v1.5.0" ] && [ -z "$(get openmower_fw_put)" ] || bad "both, no copy: back without internet: $(nk_is)"
   run again openmower
@@ -2476,7 +2479,7 @@ if on firmware; then
   (
     # (the planner without an answer then either)
     seen() { if [ "$1" = openmower ]; then om_seen "$@"; else [ "$(cat /fake/board)" != none ]; fi; }
-    run nokeep openmower
+    run nokeep_both openmower
   )
   [ "$(get openmower)" = "error fw" ] && [ "$(get openmower_fw_put)" = "old v1.6.1 v1.5.0" ] && [ -z "$(get nokeep_openmower)$(get nokeep_fw)$(noted)" ] &&
     [ "$(id om)" = sha256:om ] && running pl && [ -e /st/fw/v1.5.0.bin ] || bad "both, no copy: neither firmware on: $(nk_is)"
@@ -2485,7 +2488,7 @@ if on firmware; then
   # the power gone: while the new firmware goes on, right after it, and while the one before does. on from there
   nk_cut() {
     nkfw_fresh
-    ( eval "$1() { exit 9; }"; run nokeep openmower ) > /dev/null 2>&1
+    ( eval "$1() { exit 9; }"; run nokeep_both openmower ) > /dev/null 2>&1
     [ "$1" != fw_send ] || echo none > /fake/board
     : > /fake/calls
   }

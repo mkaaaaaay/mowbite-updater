@@ -130,7 +130,7 @@ request free=img:*
 request fw=*
 request logs=* | restart=*
 request mode
-request nokeep=*
+request nokeep=* | nokeep_both=*
 request now
 request now=* | back=*
 request room
