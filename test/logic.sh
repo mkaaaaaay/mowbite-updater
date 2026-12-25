@@ -898,6 +898,35 @@ fresh
 )
 [ "$(get mowbite)" = "error compose" ] && ! called "^pull" && ! called "^tag" || bad "a compose file that can't take it: $(get mowbite)"
 
+# --- a version left out by its id only: its digest too once it's downloaded, said so after the next look ---
+fresh
+(
+  MANUAL=1
+  ref_of() { echo r/mowbite:beta; }
+  image_target() { echo r/mowbite:beta; }
+  remote_digest() { echo sha256:dnew; }
+  known_as() { echo r/mowbite@sha256:dold; }
+  digests_in() { echo sha256:dnew; }
+  layers() { :; }
+  need_mb() { echo 1; }
+  free_mb() { echo 99999; }
+  keep_back() { echo r/mowbite:rb; }
+  undo_back() { :; }
+  id_of() { echo sha256:left; }
+  with_progress() { echo "pull $*" >> /fake/calls; }
+  check_image() { available "$1" mb r/mowbite:beta; }
+  built_here() { return 1; }
+  made_here() { :; }
+  status mowbite_failed sha256:left
+  update_image mowbite
+  check_part mowbite
+  echo "$(get mowbite), $(get mowbite_available | cut -d' ' -f1), $(get mowbite_failed)" > /fake/said
+  update_image mowbite
+)
+[ "$(cat /fake/said)" = "skipped_failed, failed, sha256:left sha256:dnew" ] && [ "$(grep -c '^pull' /fake/calls)" = 1 ] ||
+  bad "left out by its id only: $(cat /fake/said), $(grep -c '^pull' /fake/calls) downloads"
+rm -f /fake/said
+
 # --- one updater on a docker: a second one waits for the first ---
 (exec 9>> /.mowbite-updater.lock && flock 9 && sleep 3) &
 sleep 1

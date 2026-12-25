@@ -1297,6 +1297,8 @@ update_image() {
   fi
   if failed_has "$p" "$pulled"; then
     log "$p: not again, $target didn't start before"
+    # (noted by its id only: its digests too, it's known without a download then)
+    leave_out "$p" "$pulled" "$repo"
     undo_back "$back" "$current"
     outcome "$p" skipped_failed
     return 0
