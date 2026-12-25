@@ -337,8 +337,8 @@ a {
 }
 
 .badge.lost {
-  border-color: color-mix(in srgb, var(--error) 70%, transparent);
-  background: color-mix(in srgb, var(--error) 25%, transparent);
+  border-color: color-mix(in srgb, var(--error) 80%, transparent);
+  background: var(--error-fill);
   color: var(--foreground);
   font-weight: 600;
 }
@@ -357,6 +357,60 @@ a {
   font-size: 13px;
   padding: 8px 10px;
   border-radius: 8px;
+}
+
+/* a box's first words, then what to do */
+.error > b {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+/* what an offer does, then what to heed with it, a line each */
+.offer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.text {
+  margin: 0;
+  font-size: 13px;
+}
+
+.heed {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.heed li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.heed li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: calc(0.725em - 2px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.offer .act {
+  margin-top: 2px;
+}
+
+/* what a checkbox leaves out, under its words */
+.dim.under {
+  margin: -8px 0 0 26px;
 }
 
 .warn {
@@ -730,6 +784,10 @@ details[open] > summary::after {
   color: var(--text-secondary);
 }
 
+.facts .fresh {
+  font-weight: 600;
+}
+
 .facts select.control {
   justify-self: start;
   width: auto;
@@ -805,6 +863,11 @@ details[open] > summary::after {
   border: 2px solid var(--track);
   font-size: 12px;
   font-weight: 600;
+}
+
+.steps .warn {
+  margin-top: 4px;
+  color: var(--foreground);
 }
 
 .stepDot svg {

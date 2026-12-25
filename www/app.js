@@ -92,12 +92,16 @@ const DE = {
     'Diese Version wird nicht installiert, weil sie nicht zur Firmware auf der Platine des Mähers passt. OpenMower {v} braucht die passende Firmware, aber der Updater konnte sie nicht finden. Wie es von Hand geht, steht in der README des Updaters.',
   "OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.":
     'OpenMower {v} braucht die Firmware {fw} auf der Platine des Mähers. Der Updater kann beides zusammen installieren. Klappt das nicht, geht er zur vorigen Version zurück und spielt die Firmware {old} auf.',
-  "The mower has to be in the dock and ready. Don't turn it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.":
-    'Der Mäher muss bereit im Dock stehen. Schalte ihn während des Updates nicht aus. Teste den Notaus, bevor du wieder mähst. Hast du die Firmware auf der Platine selbst gebaut, kann der Updater sie nicht wiederherstellen.',
+  'New': 'Neu',
+  '{v} with firmware {fw}': '{v} mit Firmware {fw}',
+  'The mower has to be in the dock and ready.': 'Der Mäher muss bereit im Dock stehen.',
+  "Don't turn it off during the update.": 'Schalte ihn während des Updates nicht aus.',
+  'Test the emergency stop before you mow again.': 'Teste den Notaus, bevor du wieder mähst.',
+  "If you built the firmware on the board yourself, the updater can't restore it.": 'Hast du die Firmware auf der Platine selbst gebaut, kann der Updater sie nicht wiederherstellen.',
   'Update OpenMower and firmware': 'OpenMower und Firmware aktualisieren',
   'Really update both?': 'Wirklich beides aktualisieren?',
-  'Installing the firmware': 'Firmware wird aufgespielt',
-  'Installing the previous firmware': 'Vorige Firmware wird aufgespielt',
+  'Installing the firmware': 'Firmware aufspielen',
+  'Installing the previous firmware': 'Vorige Firmware aufspielen',
   'Firmware installed': 'Firmware aufgespielt',
   "Don't turn the mower off now.": 'Schalte den Mäher jetzt nicht aus.',
   'updated to {v} with firmware {fw}': 'aktualisiert auf {v} mit Firmware {fw}',
@@ -105,14 +109,15 @@ const DE = {
     'Das Update von OpenMower und Firmware hat nicht geklappt. Die vorige Version läuft wieder, mit passender Firmware.',
   'nothing changed: no matching firmware found': 'nichts geändert: keine passende Firmware gefunden',
   "nothing changed: the firmware couldn't be downloaded": 'nichts geändert: Die Firmware ließ sich nicht herunterladen',
-  "The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.":
-    'Auf der Platine des Mähers läuft gerade keine Firmware. Bis sie aufgespielt ist, kann der Mäher weder fahren noch mähen. Lass ihn im Dock stehen und versuche es noch einmal. Hilft das nicht, schalte den Mäher aus und wieder ein und versuche es erneut.',
+  "The mower's board has no working firmware right now.": 'Auf der Platine des Mähers läuft gerade keine Firmware.',
+  "The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.":
+    'Bis sie aufgespielt ist, kann der Mäher weder fahren noch mähen. Lass ihn im Dock stehen und versuche es noch einmal. Hilft das nicht, schalte den Mäher aus und wieder ein und versuche es erneut.',
   'Install firmware again': 'Firmware noch einmal aufspielen',
-  'Or in a terminal on the mower:': 'Oder in einem Terminal auf dem Mäher:',
+  'In a terminal on the mower': 'In einem Terminal auf dem Mäher',
   'Firmware missing': 'Firmware fehlt',
-  "The mower's board isn't responding, updates wait.": 'Die Platine des Mähers antwortet nicht, Updates warten.',
+  "The mower's board isn't responding.": 'Die Platine des Mähers antwortet nicht.',
   "The last update of {name} didn't work": 'Das letzte Update von {name} hat nicht geklappt',
-  'Not this update: it only starts when you tap the button.': 'Dieses Update nicht: Es startet nur, wenn du auf den Knopf tippst.',
+  'You start this update yourself.': 'Dieses Update startest du selbst.',
   "nothing changed: this version isn't compatible with the firmware on the mower's board": 'nichts geändert: Diese Version passt nicht zur Firmware auf der Platine des Mähers',
   "This version didn't start, it's left out until a newer one comes": 'Diese Version startete nicht, sie wird ausgelassen, bis eine neuere kommt',
   'With the OS': 'Mit dem OS',
@@ -836,6 +841,8 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const nightDays = () => (st.conf.days === 'daily' ? [] : String(st.conf.days).split(',').map(Number).filter((d) => d >= 1 && d <= 7));
 const autoOn = (id) => st.conf[id + '_auto'] === 1;
 
+// OpenMower's channels by their names, another tag as it is
+const omName = (tag) => ({edge: tr('Edge'), latest: tr('Release')})[tag] || tag;
 // what runs: the version and its day, of a build its release or else its commit, of an app with channels the one it
 // follows (when there's no pick for it), of the updater its release (its commit for a build of main)
 function installed(p, picker) {
@@ -855,7 +862,7 @@ function installed(p, picker) {
     const c = what && what !== '?' ? what.slice(0, 7) : null;
     v = d && c ? tr('from {d} ({c})', {d, c}) : d ? tr('from {d}', {d}) : c ? tr('commit {c}', {c}) : tr('state unknown');
   } else {
-    const name = p.kind === 'openmower' ? {edge: tr('Edge'), latest: tr('Release')}[what] || what : what;
+    const name = p.kind === 'openmower' ? omName(what) : what;
     v = name && d ? tr('{v} from {d}', {v: name, d}) : name || d || tr('state unknown');
     if (p.kind === 'image') v += chan;
   }
@@ -863,6 +870,7 @@ function installed(p, picker) {
 }
 // what runs and the channel to pick, as in MowBite
 const facts = (p, picker) => h('div', {class: 'facts'}, h('span', null, tr('Runs')), h('span', null, installed(p, picker)),
+  offersBoth(p) && [h('span', null, tr('New')), h('span', {class: 'fresh'}, tr('{v} with firmware {fw}', {v: S('openmower_line').split(' ')[1] || omName(st.conf.openmower), fw: S('openmower_both').split(' ')[0].replace(/^v/, '')}))],
   picker && [h('span', null, tr('Channel')), picker]);
 const BADGE = {
   yes: 'Update available',
@@ -930,9 +938,11 @@ function result(p) {
   // (the firmware: its card says so already)
   if (avail(p.id) === 'firmware' && ['skipped_failed', 'error firmware'].includes(S(p.id))) return null;
   switch (state) {
-    case 'updated':
-      if (rest[2]) return ok(tr('updated to {v} with firmware {fw}', {v: rest[1], fw: rest[2].replace(/^v/, '')}));
-      return ok(rest[1] ? tr('updated to {v}', {v: rest[1]}) : tr('updated'));
+    case 'updated': {
+      const v = p.kind === 'openmower' ? omName(rest[1]) : rest[1];
+      if (rest[2]) return ok(tr('updated to {v} with firmware {fw}', {v, fw: rest[2].replace(/^v/, '')}));
+      return ok(v ? tr('updated to {v}', {v}) : tr('updated'));
+    }
     // (asked to update itself: said once, its badge doesn't change)
     case 'current':
       return p.id === 'updater' ? ok(tr('nothing new, it was up to date')) : null;
@@ -959,7 +969,11 @@ function result(p) {
       if (rest[0] === 'data') {
         return warn(tr("The new version didn't start and had changed the format of its data: it went back to the one before by itself, with its data from before the update. What it had then is kept."));
       }
-      if (rest[0] === 'both') return warn(tr("Updating OpenMower and the firmware didn't work. The previous version is running again with matching firmware."));
+      if (rest[0] === 'both') {
+        // (with the update offered again its list says it)
+        const test = flashed(p) && !offersBoth(p) ? ' ' + tr('Test the emergency stop before you mow again.') : '';
+        return {...warn(tr("Updating OpenMower and the firmware didn't work. The previous version is running again with matching firmware.") + test), log: true};
+      }
       if (rest[0] === 'firmware') {
         return warn(tr("The new version isn't compatible with the firmware on the mower's board, so the updater went back to the previous one. Both have to be updated together. The updater's README explains how to do it yourself."));
       }
@@ -1000,6 +1014,12 @@ function result(p) {
       return null;
   }
 }
+// firmware went onto the board lately: new with an update, or the one before on the way back
+function flashed(p) {
+  const at = resultAt(p);
+  const [state, a, , fw] = S(p.id).split(' ');
+  return (state === 'updated' ? !!fw : state === 'rolled_back' && a === 'both') && at !== null && now - at < DAYS3;
+}
 function openLog() {
   folds.log = true;
   render();
@@ -1016,9 +1036,9 @@ function lastLine(r, at, key) {
   if (!r) return null;
   const text = at !== null ? tr('Last time ({when}): {what}', {when: when(at), what: r.text}) : tr('Last time: {what}', {what: r.text});
   if (r.level === 'ok') return dim(text);
-  if (r.level === 'warn') return h('p', {class: 'warn'}, text);
+  if (r.level === 'warn' && !r.log) return h('p', {class: 'warn'}, text);
   const link = !locked && st.log && st.log.length > 0 && h('button', {class: 'link', 'data-key': 'log:' + key, onclick: openLog}, tr('Open the log'));
-  return h('p', {class: 'error'}, text, link && [' ', link]);
+  return h('p', {class: r.level}, text, link && [' ', link]);
 }
 // a part whose last update went wrong lately, for the top: red for a failure (within 3 days when the updater says when,
 // else one that may have left it not running), yellow for a new version that didn't start and was left
@@ -1162,7 +1182,7 @@ function mowerLine() {
   const m = S('mower');
   let text;
   // (without firmware on the board OpenMower only knows it as idle somewhere)
-  if (fwLost()) text = tr("The mower's board isn't responding, updates wait.");
+  if (fwLost()) text = tr("The mower's board isn't responding.");
   else if (m === '1') text = tr('Mower ready in the dock, updates can run.');
   // (idle without the dock's voltage: out of it, or the dock without power)
   else if (m === '0 IDLE') text = tr("Mower ready, but not in the dock, or the dock has no power. Updates wait until it's ready in the dock.");
@@ -1219,10 +1239,11 @@ function copyButton(key, text) {
 // a delete or a step back takes two taps: the first asks, for a few seconds. (a double tap isn't a yes.) the question
 // on the button itself at once, and whether it's busy asked at the tap: the page isn't built anew while something is
 // selected or typed
-function twoTaps(key, label, question, go) {
+function twoTaps(key, label, question, go, main) {
   const show = () => {
     b.textContent = sure === key ? question : label;
     b.classList.toggle('danger', sure === key);
+    b.classList.toggle('primary', !!main && sure !== key);
   };
   const b = h('button', {
     class: 'control',
@@ -1317,7 +1338,8 @@ function tick() {
 const stepList = (steps, at, prog, label, done) => h('ol', {class: 'steps'}, steps.map((step, i) =>
   h('li', {'data-step': step, class: i < at ? 'done' : i === at ? 'now' + (didntRun(prog) ? ' held' : '') : null},
     h('span', {class: 'stepDot'}, i < at ? tick() : i === at ? h('i') : String(i + 1)),
-    h('span', null, h('b', null, i < at ? done(step) : label(step)), i === at && bar(prog)))));
+    h('span', null, h('b', null, i < at ? done(step) : label(step)), i === at && bar(prog),
+      i === at && step === 'firmware' && h('p', {class: 'warn'}, tr("Don't turn the mower off now."))))));
 // a part's run in its card, as in MowBite
 function runCard(p, prog, ...more) {
   const steps = stepsOf(p.id, prog.step);
@@ -1370,13 +1392,16 @@ const firmwareFirst = () =>
 function bothOffer(p) {
   const [fw, old] = S('openmower_both').split(' ').map((v) => v.replace(/^v/, ''));
   if (!old) return firmwareFirst();
-  return [
-    h('p', {class: 'warn'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
+  // (tried before: its last result is over it and says how that goes)
+  return h('div', {class: 'offer'},
+    S(p.id) !== 'rolled_back both' && h('p', {class: 'text'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
       {v: S('openmower_line').split(' ')[1] || '', fw, old}).replace('  ', ' ')),
-    dim(tr("The mower has to be in the dock and ready. Don't turn it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.")),
-    h('div', {class: 'act'}, twoTaps('both:' + p.id, tr('Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id))),
-  ];
+    h('ul', {class: 'heed'}, ['The mower has to be in the dock and ready.', "Don't turn it off during the update.", 'Test the emergency stop before you mow again.',
+      "If you built the firmware on the board yourself, the updater can't restore it."].map((t) => h('li', null, tr(t)))),
+    h('div', {class: 'act'}, twoTaps('both:' + p.id, tr('Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id), true)),
+  );
 }
+const offersBoth = (p) => p.kind === 'openmower' && avail(p.id) === 'firmware' && S('openmower_both').includes(' ') && !fwLost() && !osParked(p);
 // the board's firmware: the one before going back on, and none on it once that failed too (openmower_fw_put "old <new>
 // <the one before>", with nothing pending)
 const fwOld = () => S('openmower_fw_put').startsWith('old ');
@@ -1384,9 +1409,10 @@ const fwLost = () => S('openmower_fw_put') !== '' && S('pending_openmower') === 
 function noFirmware(p) {
   const text = 'openmower update-firmware --tag ' + S('openmower_fw_put').split(' ')[2] + ' && openmower restart';
   return [
-    h('p', {class: 'error'}, tr("The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.")),
+    h('div', {class: 'error'}, h('b', null, tr("The mower's board has no working firmware right now.")),
+      h('span', null, tr("The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again."))),
     h('div', {class: 'act'}, h('button', {class: 'control primary', 'data-key': 'fw:' + p.id, disabled: busy(), onclick: () => ask('fw=' + p.id)}, tr('Install firmware again'))),
-    dim(tr('Or in a terminal on the mower:')), h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text)),
+    more('fw', 'In a terminal on the mower', h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text))),
   ];
 }
 // an update to another version line of OpenMower, before it's tapped
@@ -1700,7 +1726,7 @@ function partCard(p) {
   const os = p.kind === 'openmower' && osRun();
   if (os) return osRunCard(os);
   const run = runOf(id);
-  if (run) return runCard(p, run, run.step === 'firmware' && h('p', {class: 'warn'}, tr("Don't turn the mower off now.")), failedHere(id));
+  if (run) return runCard(p, run, failedHere(id));
   const fixed = p.kind === 'local' || p.kind === 'os';
   // (left alone next to MowBite OS: nothing to update or put back until OpenMower is back)
   const parked = osParked(p);
@@ -1754,6 +1780,7 @@ function partCard(p) {
     inLine(id),
     failedHere(id),
     resultLine(p),
+    p.kind === 'openmower' && state === 'updated' && flashed(p) && h('p', {class: 'warn'}, tr('Test the emergency stop before you mow again.')),
     p.kind === 'openmower' && beforeExternal(st.conf.openmower) && PARTS().some((x) => x.id === 'planner') &&
       h('p', {class: 'warn'}, tr("With this version the MowBite Planner doesn't work: it needs two changes that OpenMower has from 1.5.0 (OM_PLANNER=external and keeping the planner's settings per area).")),
     p.kind === 'openmower' && ['yes', 'switch'].includes(avail(id)) && lineChange(),
@@ -1772,7 +1799,7 @@ function partCard(p) {
     !fixed && h('label', {class: 'check'},
       h('input', {type: 'checkbox', 'data-key': 'auto:' + id, checked: auto, onchange: (e) => setConf({[id + '_auto']: e.target.checked ? 1 : 0})}),
       tr('Automatically at night ({when})', {when: tickText()})),
-    auto && avail(id) === 'firmware' && S('openmower_both') && !fwLost() && !parked && dim(tr('Not this update: it only starts when you tap the button.')),
+    auto && offersBoth(p) && h('p', {class: 'dim under'}, tr('You start this update yourself.')),
     inside.length > 0 && more(id, label, inside),
     kept.length > 0 && !parked && more('data:' + id, 'Data kept',
       dim(tr("Before each update the updater keeps a copy of this part's data on the mower, the newest two. Putting one back stops it, keeps what it has now first and starts it again, only with the mower ready in the dock.")),
@@ -1980,6 +2007,10 @@ function overview() {
   } else if (osBad) {
     text = osBad.text;
     tone = osBad.tone;
+    lines.push(dim(tr("More on OpenMower's card below.")));
+  } else if (fwLost()) {
+    text = tr('Firmware missing');
+    tone = 'bad';
     lines.push(dim(tr("More on OpenMower's card below.")));
   } else if (trouble) {
     const name = nameOf(trouble.p);

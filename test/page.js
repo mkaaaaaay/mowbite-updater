@@ -210,25 +210,36 @@ const STATUS = JSON.stringify({
   {
     const om = "{id: 'openmower', kind: 'openmower'}";
     const show = async (status) => {
-      answer = {status: 200, text: JSON.stringify({...room, parts: [{id: 'openmower', kind: 'openmower'}], status: {...room.status, openmower_available: 'yes x', openmower_needs: 'sha256:n sha256:r yes',
+      answer = {status: 200, text: JSON.stringify({...room, conf: {...room.conf, openmower: 'edge'}, parts: [{id: 'openmower', kind: 'openmower'}], status: {...room.status, openmower_available: 'yes x', openmower_needs: 'sha256:n sha256:r yes',
         openmower_line: '1.5 1.6', openmower_both: 'v1.6.1 v1.5.0', ...status}})};
       await run('load()');
       return run(`partCard(${om})`).textContent;
     };
     let card = await show({});
     if (!/needs firmware 1\.6\.1.*installs firmware 1\.5\.0/.test(card) || !card.includes('Update OpenMower and firmware') || /couldn't find it|undefined|\{/.test(card)) bad('both: not offered: ' + card);
-    if (card.includes('only starts when you tap')) bad('both: the night said without it on: ' + card);
+    if (!card.includes('New1.6 with firmware 1.6.1') || !card.includes('Test the emergency stop before you mow again.')) bad('both: the offer: ' + card);
+    if (card.includes('You start this update yourself')) bad('both: the night said without it on: ' + card);
     run('st.conf.openmower_auto = 1');
-    if (!run(`partCard(${om})`).textContent.includes('only starts when you tap')) bad('both: not said that the night leaves it');
-    card = await show({openmower: 'updated 1 latest v1.6.1', openmower_needs: '', openmower_both: ''});
-    if (!card.includes('updated to latest with firmware 1.6.1') || card.includes('Update OpenMower and firmware')) bad('both: once done: ' + card);
+    if (!run(`partCard(${om})`).textContent.includes('You start this update yourself')) bad('both: not said that the night leaves it');
+    card = await show({openmower_line: ''});
+    if (!card.includes('Edge with firmware 1.6.1')) bad('both: the offer without its line: ' + card);
+    // the emergency stop to test for three days after firmware went onto the board, not after any other update
+    const heed = 'Test the emergency stop';
+    const t = Math.floor(Date.now() / 1000);
+    const done = {openmower_available: 'no x', openmower_needs: '', openmower_both: ''};
+    for (const [status, want] of [[`updated ${t} latest v1.6.1`, true], [`updated ${t - 4 * 86400} latest v1.6.1`, false], [`updated ${t} latest`, false]]) {
+      card = await show({openmower: status, ...done});
+      if (!card.includes('updated to Release') || card.includes('with firmware 1.6.1') !== / v1/.test(status) || card.includes(heed) !== want || card.includes('Update OpenMower and firmware')) bad('both: once done (' + status + '): ' + card);
+    }
+    card = await show({openmower: 'rolled_back both', openmower_at: String(t), ...done});
+    if (!card.includes(heed)) bad('both: back, nothing new: ' + card);
     card = await show({openmower: 'rolled_back both', openmower_at: String(Math.floor(Date.now() / 1000))});
     if (!/update of openmower didn't work/i.test(run('overview()').textContent)) bad('both: back, the top: ' + run('overview()').textContent);
-    if (!card.includes('running again with matching firmware') || !card.includes('Update OpenMower and firmware')) bad('both: back: ' + card);
+    if (!card.includes('running again with matching firmware') || !card.includes('Update OpenMower and firmware') || card.split(heed).length !== 2 || card.includes('can install both together')) bad('both: back: ' + card);
     // no firmware on the board: what to do, nothing else offered, the top red for as long as it lasts
     card = await show({openmower: 'error fw', openmower_at: '1', openmower_fw_put: 'old v1.6.1 v1.5.0'});
     if (!card.includes('no working firmware') || !card.includes('--tag v1.5.0') || !card.includes('Install firmware again') || !card.includes('Firmware missing') || card.includes('Firmware update needed') || card.includes('Update OpenMower and firmware')) bad('both: no firmware: ' + card);
-    if (!/Something went wrong.*isn't responding/.test(run('overview()').textContent)) bad('both: no firmware, the top: ' + run('overview()').textContent);
+    if (!/^Firmware missing.*isn't responding/.test(run('overview()').textContent)) bad('both: no firmware, the top: ' + run('overview()').textContent);
     // its steps: the firmware between the build and the restart, on the way back after it
     await show({openmower_fw_put: 'new v1.6.1 v1.5.0', pending_openmower: 'x'});
     if (run("stepsOf('openmower', 'firmware')").join() !== 'prepare,download,extract,firmware,restart,wait') bad('both: its steps: ' + run("stepsOf('openmower', 'firmware')"));
