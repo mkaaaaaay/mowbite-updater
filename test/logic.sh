@@ -2181,6 +2181,7 @@ status openmower_line
   fw_fresh
   update_openmower
   [ "$(get openmower | cut -d' ' -f1,3,4)" = "updated edge v1.6.1" ] && new_runs && clean || bad "both: not updated: $(now_is)"
+  [ -z "$(get openmower_prev)" ] || bad "both: a way back that needs the old firmware: $(get openmower_prev)"
   [ "$(grep '^flash' /fake/calls)" = "flash v1.6.1.bin om exited pl exited" ] && [ "$(first '^load v1.6.1 v1.5.0')" -lt "$(first '^stop')" ] &&
     [ "$(first 'compose pl .* build svc')" -lt "$(first '^stop')" ] && [ "$(first '^hold')" -lt "$(first '^stop')" ] && [ "$(first '^flash')" -lt "$(first 'compose om up -d')" ] ||
     bad "both: not in its order: $(now_is)"
@@ -2297,6 +2298,7 @@ status openmower_line
   [ "$(mower)" = "0 unknown" ] && [ "$(get openmower_fw_put)" = "new v1.6.1 v1.5.0" ] && fw_due || bad "both: cut short, not noted: $(get openmower_fw_put)"
   settle
   [ "$(get openmower | cut -d' ' -f1)" = updated ] && new_runs && clean && ! fw_due || bad "both: on after it was cut short: $(now_is)"
+  [ -z "$(get openmower_prev)" ] || bad "both: on after it was cut short, a way back that needs the old firmware: $(get openmower_prev)"
   half
   printf '1\n1\n1\n' > /fake/flash
   settle

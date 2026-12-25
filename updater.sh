@@ -1146,7 +1146,8 @@ settle() {
       if [ "$p" = openmower ]; then
         status openmower_fw_check
         status openmower_fw
-        x=$(prev_of "$1" "$(repo_of "$2")")
+        # (not after new firmware: the way back would need the old one too)
+        if [ -n "$x" ]; then x=; else x=$(prev_of "$1" "$(repo_of "$2")"); fi
         status openmower_prev ${x:+"$x"}
         rebuild_on_om "$(ref_of "$OM")"
       fi
@@ -2178,6 +2179,8 @@ update_openmower() {
     status pending_openmower
     status openmower_fw_check
     status openmower_fw
+    # (not after new firmware: the way back would need the old one too)
+    [ -z "$both" ] || prev=
     status openmower_prev ${prev:+"$prev"}
     outcome openmower updated "$(now)" "$want" ${both:+"${both% *}"}
     status openmower_available no "$target"
