@@ -149,7 +149,7 @@ line that gives it the folder.
   update both together. That only happens when you tap it, never at night, and only with the mower ready in the dock.
   Everything is downloaded first. Then OpenMower stops, the firmware is installed, and OpenMower starts again. If that
   doesn't work, the updater goes back to the previous version and installs the newest firmware that matches it. If you
-  built your firmware yourself, the updater can't restore it. Don't switch the mower off during the update. To update
+  built your firmware yourself, the updater can't restore it. Don't turn the mower off during the update. To update
   both yourself, put the mower in the dock and set `VERSION="latest"` in OpenMower's `.env`. Then run
   `openmower pull`, `openmower start`, and `openmower update-firmware`. If you use the MowBite Planner, also set
   `OPENMOWER_VERSION=latest` in its `.env` and rebuild it. Test the emergency stop before you mow. If the firmware can't

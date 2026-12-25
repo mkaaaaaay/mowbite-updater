@@ -92,20 +92,20 @@ const DE = {
     'Diese Version wird nicht installiert, weil sie nicht zur Firmware auf der Platine des Mähers passt. OpenMower {v} braucht die passende Firmware, aber der Updater konnte sie nicht finden. Wie es von Hand geht, steht in der README des Updaters.',
   "OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.":
     'OpenMower {v} braucht die Firmware {fw} auf der Platine des Mähers. Der Updater kann beides zusammen installieren. Klappt das nicht, geht er zur vorigen Version zurück und spielt die Firmware {old} auf.',
-  "The mower has to be ready in the dock. Don't switch it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.":
+  "The mower has to be in the dock and ready. Don't turn it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.":
     'Der Mäher muss bereit im Dock stehen. Schalte ihn während des Updates nicht aus. Teste den Notaus, bevor du wieder mähst. Hast du die Firmware auf der Platine selbst gebaut, kann der Updater sie nicht wiederherstellen.',
   'Update OpenMower and firmware': 'OpenMower und Firmware aktualisieren',
   'Really update both?': 'Wirklich beides aktualisieren?',
   'Installing the firmware': 'Firmware wird aufgespielt',
   'Installing the previous firmware': 'Vorige Firmware wird aufgespielt',
   'Firmware installed': 'Firmware aufgespielt',
-  "Don't switch the mower off now.": 'Schalte den Mäher jetzt nicht aus.',
+  "Don't turn the mower off now.": 'Schalte den Mäher jetzt nicht aus.',
   'updated to {v} with firmware {fw}': 'aktualisiert auf {v} mit Firmware {fw}',
   "Updating OpenMower and the firmware didn't work. The previous version is running again with matching firmware.":
     'Das Update von OpenMower und Firmware hat nicht geklappt. Die vorige Version läuft wieder, mit passender Firmware.',
   'nothing changed: no matching firmware found': 'nichts geändert: keine passende Firmware gefunden',
   "nothing changed: the firmware couldn't be downloaded": 'nichts geändert: Die Firmware ließ sich nicht herunterladen',
-  "The mower's board has no working firmware right now. The mower can't drive or mow until it's installed. Leave the mower in the dock and try again. If that doesn't help, switch the mower off and on and try once more.":
+  "The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.":
     'Auf der Platine des Mähers läuft gerade keine Firmware. Bis sie aufgespielt ist, kann der Mäher weder fahren noch mähen. Lass ihn im Dock stehen und versuche es noch einmal. Hilft das nicht, schalte den Mäher aus und wieder ein und versuche es erneut.',
   'Install the firmware again': 'Firmware noch einmal aufspielen',
   'By hand in a terminal on the mower:': 'Von Hand in einem Terminal auf dem Mäher:',
@@ -1366,7 +1366,7 @@ function bothOffer(p) {
   return [
     h('p', {class: 'warn'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
       {v: S('openmower_line').split(' ')[1] || '', fw, old}).replace('  ', ' ')),
-    dim(tr("The mower has to be ready in the dock. Don't switch it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.")),
+    dim(tr("The mower has to be in the dock and ready. Don't turn it off during the update. Test the emergency stop before you mow again. If you built the firmware on the board yourself, the updater can't restore it.")),
     h('div', {class: 'act'}, twoTaps('both:' + p.id, tr('Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id))),
   ];
 }
@@ -1377,7 +1377,7 @@ const fwLost = () => S('openmower_fw_put') !== '' && S('pending_openmower') === 
 function noFirmware(p) {
   const text = 'openmower update-firmware --tag ' + S('openmower_fw_put').split(' ')[2] + ' && openmower restart';
   return [
-    h('p', {class: 'error'}, tr("The mower's board has no working firmware right now. The mower can't drive or mow until it's installed. Leave the mower in the dock and try again. If that doesn't help, switch the mower off and on and try once more.")),
+    h('p', {class: 'error'}, tr("The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.")),
     h('div', {class: 'act'}, h('button', {class: 'control primary', 'data-key': 'fw:' + p.id, disabled: busy(), onclick: () => ask('fw=' + p.id)}, tr('Install the firmware again'))),
     dim(tr('By hand in a terminal on the mower:')), h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text)),
   ];
@@ -1693,7 +1693,7 @@ function partCard(p) {
   const os = p.kind === 'openmower' && osRun();
   if (os) return osRunCard(os);
   const run = runOf(id);
-  if (run) return runCard(p, run, run.step === 'firmware' && h('p', {class: 'warn'}, tr("Don't switch the mower off now.")), failedHere(id));
+  if (run) return runCard(p, run, run.step === 'firmware' && h('p', {class: 'warn'}, tr("Don't turn the mower off now.")), failedHere(id));
   const fixed = p.kind === 'local' || p.kind === 'os';
   // (left alone next to MowBite OS: nothing to update or put back until OpenMower is back)
   const parked = osParked(p);
