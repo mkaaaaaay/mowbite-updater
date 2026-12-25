@@ -2348,7 +2348,7 @@ status openmower_line
   unzip() { [ "$1 $3" = "-p openmower-firmware.bin" ] && head -c "$(cat /fake/size)" /dev/zero; }
   om_made_for() { printf 'EmergencyService:2\nMowerService:3\n'; }
   om_services() { printf 'BmsService:1\nMowerService:2\nEmergencyService:2\n'; }
-  services_at() { case $2 in v1.6.*) printf 'EmergencyService:2\nMowerService:3\n' ;; v1.5.0) printf 'EmergencyService:2\nMowerService:2\n' ;; *) return 1 ;; esac; }
+  services_at() { echo "$2" >> /fake/asked; case $2 in v1.6.*) printf 'EmergencyService:2\nMowerService:3\n' ;; v1.5.0) printf 'EmergencyService:2\nMowerService:2\n' ;; *) return 1 ;; esac; }
   echo 200000 > /fake/size
   for w in '' pretty; do
     rm -f /fake/pretty
@@ -2364,7 +2364,9 @@ status openmower_line
   ! fw_load v1.6.1 v1.5.0 || bad "firmware: another checksum taken"
   om_made_for() { printf 'EmergencyService:3\n'; }
   ! fw_pick r/om:edge || bad "firmware: one that doesn't fit: $(fw_pick r/om:edge)"
-  rm -rf /fake/pretty /fake/size /st/fw
+  # (each release's services asked once, one without an answer again)
+  [ "$(grep -cx v1.6.1 /fake/asked)" = 1 ] && [ "$(grep -cx v1.10.0 /fake/asked)" -gt 1 ] || bad "firmware: its services asked: $(sort /fake/asked | uniq -c | tr '\n' '|')"
+  rm -rf /fake/pretty /fake/size /fake/asked /st/fw /st/fw_services
   exit "$fails"
 ) || fails=$((fails + $?))
 # whether OpenMower's new version fits the board's firmware: the services its source names against those of the one that

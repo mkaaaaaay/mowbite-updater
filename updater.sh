@@ -1584,6 +1584,15 @@ fw_releases() {
       if (!pre && t ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ && u ~ /^https:\/\/github[.]com\/[A-Za-z0-9_.\/-]+[.]zip$/ && d ~ /^sha256:[0-9a-f]+$/) print substr(t, 2), u, substr(d, 8)
     }' | sort -t. -k1,1nr -k2,2nr -k3,3nr | sed 's/^/v/'
 }
+# the services of the firmware's release $1, looked up once: they don't change, and github answers 60 times an hour
+fw_services() {
+  local f="$STATE/fw_services/$1" s
+  if ! [ -s "$f" ]; then
+    s=$(services_at "$FW_REPO" "$1") || return 1
+    mkdir -p "${f%/*}" && echo "$s" > "$f.new" && mv "$f.new" "$f" || { echo "$s"; return; }
+  fi
+  cat "$f"
+}
 # the newest firmware for OpenMower's image $1 in its registry and for the one that runs, the board's services go by the
 # latter: "<tag> <tag>". 1 when either isn't known
 fw_pick() {
@@ -1593,7 +1602,7 @@ fw_pick() {
   old=$(for s in $OS_SERVICES; do printf '%s\n' "$x" | grep "^${s%%:*}:" | head -n1; done)
   [ -n "$old" ] || return 1
   for t in $(fw_releases | cut -d' ' -f1); do
-    has=$(services_at "$FW_REPO" "$t") || continue
+    has=$(fw_services "$t") || continue
     [ -n "$a" ] || [ "$has" != "$new" ] || a=$t
     [ -n "$b" ] || [ "$has" != "$old" ] || b=$t
     [ -z "$a" ] || [ -z "$b" ] || break
@@ -1602,13 +1611,13 @@ fw_pick() {
 }
 # the firmwares $1... downloaded (their checksum as github says it) and the tool that puts them on. 1 when one isn't here
 fw_load() {
-  local t
+  local t all
   rm -rf "$STATE/fw"
   mkdir -p "$STATE/fw" || return 1
-  fw_releases > "$STATE/fw/releases"
+  all=$(fw_releases)
   for t; do
     # shellcheck disable=SC2046
-    set -- $(grep "^$t " "$STATE/fw/releases")
+    set -- $(printf '%s\n' "$all" | grep "^$t ")
     [ -n "$3" ] && wget -q -T 60 -O "$STATE/fw/zip" "$2" 2> /dev/null && [ "$(sha256sum < "$STATE/fw/zip" | cut -d' ' -f1)" = "$3" ] &&
       unzip -p "$STATE/fw/zip" openmower-firmware.bin > "$STATE/fw/$t.bin" 2> /dev/null && [ "$(wc -c < "$STATE/fw/$t.bin")" -gt 100000 ] ||
       { log "openmower: the firmware $t can't be downloaded"; return 1; }
@@ -5166,7 +5175,8 @@ check_all() {
 
 # the parts asked for (all: every one), OpenMower first (builds start from it), the rest in their order. the ones that
 # wait for the dock only with the mower idle there, asked before each again. 2 when one had to wait for that. why:
-# request, night, nokeep (OpenMower without a copy, asked for), both (OpenMower with the board's firmware, asked for), again and start (its download tried again)
+# request, night, nokeep and both (OpenMower without a copy or with the board's firmware, asked for), again and start (its
+# download tried again)
 run() {
   local why="$1" parts="" p waited was did=
   shift
