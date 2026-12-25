@@ -842,6 +842,7 @@ const nightDays = () => (st.conf.days === 'daily' ? [] : String(st.conf.days).sp
 const autoOn = (id) => st.conf[id + '_auto'] === 1;
 
 // OpenMower's channels by their names, another tag as it is
+const noV = (tag) => tag.replace(/^v/, '');
 const omName = (tag) => ({edge: tr('Edge'), latest: tr('Release')})[tag] || tag;
 // what runs: the version and its day, of a build its release or else its commit, of an app with channels the one it
 // follows (when there's no pick for it), of the updater its release (its commit for a build of main)
@@ -870,7 +871,7 @@ function installed(p, picker) {
 }
 // what runs and the channel to pick, as in MowBite
 const facts = (p, picker) => h('div', {class: 'facts'}, h('span', null, tr('Runs')), h('span', null, installed(p, picker)),
-  offersBoth(p) && [h('span', null, tr('New')), h('span', {class: 'fresh'}, tr('{v} with firmware {fw}', {v: S('openmower_line').split(' ')[1] || omName(st.conf.openmower), fw: S('openmower_both').split(' ')[0].replace(/^v/, '')}))],
+  offersBoth(p) && [h('span', null, tr('New')), h('span', {class: 'fresh'}, tr('{v} with firmware {fw}', {v: newLine() || omName(st.conf.openmower), fw: bothFw()[0]}))],
   picker && [h('span', null, tr('Channel')), picker]);
 const BADGE = {
   yes: 'Update available',
@@ -884,8 +885,8 @@ const BADGE = {
 function badge(p) {
   const a = avail(p.id) || (p.kind === 'os' ? 'os' : '');
   if (a === 'failed') return h('span', {class: 'badge bad', title: tr("This version didn't start, it's left out until a newer one comes")}, tr(BADGE.failed));
-  // (a part not looked at yet, or no answer when it was)
   if (p.id === 'openmower' && fwLost()) return h('span', {class: 'badge lost'}, tr('Firmware missing'));
+  // (a part not looked at yet, or no answer when it was)
   if (!BADGE[a]) return h('span', {class: 'badge'}, tr(a === 'unknown' && S('checked') ? 'Unknown' : 'Not checked yet'));
   return h('span', {class: 'badge' + (a === 'yes' || a === 'switch' ? ' new' : a === 'firmware' ? ' bad' : '')}, tr(BADGE[a]));
 }
@@ -940,7 +941,7 @@ function result(p) {
   switch (state) {
     case 'updated': {
       const v = p.kind === 'openmower' ? omName(rest[1]) : rest[1];
-      if (rest[2]) return ok(tr('updated to {v} with firmware {fw}', {v, fw: rest[2].replace(/^v/, '')}));
+      if (rest[2]) return ok(tr('updated to {v} with firmware {fw}', {v, fw: noV(rest[2])}));
       return ok(v ? tr('updated to {v}', {v}) : tr('updated'));
     }
     // (asked to update itself: said once, its badge doesn't change)
@@ -1036,15 +1037,13 @@ function lastLine(r, at, key) {
   if (!r) return null;
   const text = at !== null ? tr('Last time ({when}): {what}', {when: when(at), what: r.text}) : tr('Last time: {what}', {what: r.text});
   if (r.level === 'ok') return dim(text);
-  if (r.level === 'warn' && !r.log) return h('p', {class: 'warn'}, text);
-  const link = !locked && st.log && st.log.length > 0 && h('button', {class: 'link', 'data-key': 'log:' + key, onclick: openLog}, tr('Open the log'));
+  const link = (r.level === 'error' || r.log) && !locked && st.log && st.log.length > 0 && h('button', {class: 'link', 'data-key': 'log:' + key, onclick: openLog}, tr('Open the log'));
   return h('p', {class: r.level}, text, link && [' ', link]);
 }
 // a part whose last update went wrong lately, for the top: red for a failure (within 3 days when the updater says when,
 // else one that may have left it not running), yellow for a new version that didn't start and was left
 function troubled() {
   let found = null;
-  if (fwLost()) return {p: ALL().find((p) => p.id === 'openmower') || {id: 'openmower'}, tone: 'bad'};
   for (const p of ALL()) {
     const r = result(p);
     if (!r || r.level === 'ok') continue;
@@ -1109,14 +1108,15 @@ const STEP_DONE = {
 // a build, else a download. a new version that doesn't run goes back after its wait
 function stepsOf(id, step) {
   const p = ALL().find((x) => x.id === id) || {kind: 'image'};
-  const steps = askedSince('back:' + id) !== null || (step === 'back' && !stepBefore[id]) ? ['back', 'restart', 'wait']
+  // (OpenMower with the board's firmware: after its download, and again on the way back)
+  const back = id === 'openmower' && fwOld();
+  const steps = back ? [S('pending_openmower') ? 'back' : 'prepare', 'firmware', 'restart', 'wait']
+    : askedSince('back:' + id) !== null || (step === 'back' && !stepBefore[id]) ? ['back', 'restart', 'wait']
     : askedSince('data:' + id) !== null || (step === 'data' && !stepBefore[id]) ? ['data', 'restart', 'wait']
       : id === 'updater' ? ['prepare', 'download', 'restart']
         : p.kind === 'build' || p.kind === 'local' ? ['prepare', 'build', 'restart', 'wait']
           : ['prepare', 'download', 'extract', 'restart', 'wait'];
-  // (OpenMower with the board's firmware: after its download, and again on the way back)
-  if (id === 'openmower' && fwOld()) steps.splice(0, steps.length, S('pending_openmower') ? 'back' : 'prepare', 'firmware', 'restart', 'wait');
-  else if (id === 'openmower' && (askedSince('both:' + id) !== null || S('openmower_fw_put'))) steps.splice(steps.indexOf('restart'), 0, 'firmware');
+  if (id === 'openmower' && !back && (askedSince('both:' + id) !== null || S('openmower_fw_put'))) steps.splice(steps.indexOf('restart'), 0, 'firmware');
   if (step === 'data' && !steps.includes('data') && !steps.includes('back')) steps.push('back');
   if (!steps.includes(step)) steps.push(step);
   return steps;
@@ -1303,10 +1303,7 @@ function waiting(id) {
   return t !== null ? {step: 'prepare', since: t} : null;
 }
 // its update asked for on its own, with or without a copy
-function askedUpdate(id) {
-  const t = askedSince(id === 'updater' ? 'self' : 'now:' + id);
-  return [t, askedSince('nokeep:' + id), askedSince('both:' + id), askedSince('fw:' + id)].find((x) => x !== null) ?? null;
-}
+const askedUpdate = (id) => [id === 'updater' ? 'self' : 'now:' + id, 'nokeep:' + id, 'both:' + id, 'fw:' + id].map(askedSince).find((t) => t !== null) ?? null;
 // its getting ready counted from the tap, not from when the updater got to it
 function fromTap(p) {
   if (p.step !== 'prepare') return p;
@@ -1383,36 +1380,41 @@ function actButton(p) {
     h('button', {class: 'control' + (a === 'yes' || a === 'switch' ? ' primary' : ''), 'data-key': 'now:' + p.id, disabled: busy(),
       onclick: () => ask(p.id === 'updater' ? 'self' : 'now=' + p.id)}, tr(label)));
 }
+// the version line of OpenMower's new version when it's another one, and openmower_both: "<the new firmware> <the one put
+// on when it goes back>"
+const newLine = () => S('openmower_line').split(' ')[1] || '';
+const bothFw = () => S('openmower_both').split(' ').map(noV);
 // OpenMower's new version left alone for the board's firmware, with its version line when it's another one
 const firmwareFirst = () =>
   h('p', {class: 'warn'}, tr("This version won't be installed because it isn't compatible with the firmware on the mower's board. OpenMower {v} needs the matching firmware, but the updater couldn't find it. The updater's README explains how to do it yourself.",
-    {v: S('openmower_line').split(' ')[1] || ''}).replace('  ', ' '));
-// OpenMower's new version with the firmware it needs, both in one go (openmower_both "<the new firmware> <the one put on
-// when it goes back>")
+    {v: newLine()}).replace('  ', ' '));
+// OpenMower's new version with the firmware it needs, both in one go
 function bothOffer(p) {
-  const [fw, old] = S('openmower_both').split(' ').map((v) => v.replace(/^v/, ''));
+  const [fw, old] = bothFw();
   if (!old) return firmwareFirst();
   // (tried before: its last result is over it and says how that goes)
   return h('div', {class: 'offer'},
     S(p.id) !== 'rolled_back both' && h('p', {class: 'text'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
-      {v: S('openmower_line').split(' ')[1] || '', fw, old}).replace('  ', ' ')),
+      {v: newLine(), fw, old}).replace('  ', ' ')),
     h('ul', {class: 'heed'}, ['The mower has to be in the dock and ready.', "Don't turn it off during the update.", 'Test the emergency stop before you mow again.',
       "If you built the firmware on the board yourself, the updater can't restore it."].map((t) => h('li', null, tr(t)))),
     h('div', {class: 'act'}, twoTaps('both:' + p.id, tr('Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id), true)),
   );
 }
-const offersBoth = (p) => p.kind === 'openmower' && avail(p.id) === 'firmware' && S('openmower_both').includes(' ') && !fwLost() && !osParked(p);
+const offersBoth = (p) => p.kind === 'openmower' && avail(p.id) === 'firmware' && bothFw().length > 1 && !fwLost() && !osParked(p);
 // the board's firmware: the one before going back on, and none on it once that failed too (openmower_fw_put "old <new>
 // <the one before>", with nothing pending)
 const fwOld = () => S('openmower_fw_put').startsWith('old ');
 const fwLost = () => S('openmower_fw_put') !== '' && S('pending_openmower') === '' && !running();
+// a command or a line to copy
+const toCopy = (key, text) => [h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:' + key, text))];
 function noFirmware(p) {
   const text = 'openmower update-firmware --tag ' + S('openmower_fw_put').split(' ')[2] + ' && openmower restart';
   return [
     h('div', {class: 'error'}, h('b', null, tr("The mower's board has no working firmware right now.")),
       h('span', null, tr("The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again."))),
     h('div', {class: 'act'}, h('button', {class: 'control primary', 'data-key': 'fw:' + p.id, disabled: busy(), onclick: () => ask('fw=' + p.id)}, tr('Install firmware again'))),
-    more('fw', 'In a terminal on the mower', h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text))),
+    more('fw', 'In a terminal on the mower', toCopy('firmware', text)),
   ];
 }
 // an update to another version line of OpenMower, before it's tapped
@@ -1466,7 +1468,7 @@ function missing() {
   // (its .env names the tag of what it tries)
   const env = way === 'back' ? ref : target;
   const start = (tag) => (dir && dir !== '-' ? ' && cd ' + dir + (tag === env ? '' : " && sed -i 's/^VERSION=.*/VERSION=" + tag.split(':').pop() + "/' .env") + ' && docker compose up -d' : '');
-  const by = (key, said, text) => [dim(tr(said)), h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:missing-' + key, text))];
+  const by = (key, said, text) => [dim(tr(said)), toCopy('missing-' + key, text)];
   return [
     h('p', {class: 'error'}, tr("OpenMower isn't on the mower right now, the mower can't mow.")),
     dim(/^\d+$/.test(next || '') ? tr('Next try by itself: {when}.', {when: when(next)}) : tr('No more tries by itself: tap Try again.')),
@@ -1872,10 +1874,7 @@ function awayCard() {
   const self = S('updater_away');
   if (!far.length && !self) return null;
   const reach = S('reach').trim().split(' ').filter(Boolean).join(', ') || '/opt/stacks';
-  const line = (dir) => {
-    const text = '      - ' + dir + ':' + dir;
-    return [h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:' + dir, text))];
-  };
+  const line = (dir) => toCopy(dir, '      - ' + dir + ':' + dir);
   return h('div', {class: 'card'},
     h('span', {class: 'name'}, tr('Out of reach for the updater')),
     self === '-' && dim(tr('The updater runs without a compose file: it forgets its settings and can\'t update itself. Start it from a stack, e.g. in Dockge or Portainer.')),
