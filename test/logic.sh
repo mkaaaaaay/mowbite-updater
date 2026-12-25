@@ -1181,6 +1181,11 @@ nk_fresh() {
 free_mb() { cat /fake/free; }
 check_room() { echo "cache $(cat /fake/cache)" > "$STATE/room"; }
 remote_digest() { echo sha256:dnew; }
+# (a layer as its registry lists it: its short name, its size and the whole digest, that one only for gzip)
+( docker() { case $* in *--raw*) printf '{"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%064d","size":9},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:%064d","size":77},{"mediaType":"application/vnd.docker.image.rootfs.diff.tar.gzip","digest":"sha256:%064d","size":78},{"mediaType":"application/vnd.oci.image.layer.v1.tar+zstd","digest":"sha256:%064d","size":79}]}' 0 1 2 3 ;; esac; }
+  timeout() { shift && "$@"; }
+  [ "$(layers r/om:edge)" = "$(printf '000000000000 77 sha256:%064d\n000000000000 78 sha256:%064d\n000000000000 79 -' 1 2)" ] || bad "room: the layers read as: $(layers r/om:edge)"
+  exit "$fails" ) || fails=$?
 layers() { printf 'aaaaaaaaaaaa 1048576\nbbbbbbbbbbbb 104857600\ncccccccccccc 104857600\n'; }
 diff_ids() { [ -e /fake/no_ids ] || printf 'l1\nn2\nn3\n'; }
 in_registry() { [ -e /fake/reg_down ] && return 2; ! grep -qxF "$1" /fake/reg_gone 2> /dev/null; }
@@ -1254,6 +1259,41 @@ update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = nospace ] && [ "$(get openmower_nokeep)" = "yes 201 planner r/om:edge,r/pl:edge r/pl:before-1" ] ||
   bad "nokeep: not offered: $(get openmower), $(get openmower_nokeep)"
 ! called "^compose" && ! called "^rmi" && [ "$(id om)" = sha256:om ] || bad "nokeep: only offered, but something changed"
+# (a version with a layer that's in no image that runs: what's here of any image isn't downloaded again)
+nk_fresh
+echo 'sha256:old l1 n2 x3' >> /fake/layers
+[ "$(need_mb r/om:edge)" = 500 ] || bad "room: a layer of another image here, but: $(need_mb r/om:edge) MB"
+echo 'sha256:had l1 n2 n3' >> /fake/layers
+[ "$(need_mb r/om:edge)" = 0 ] || bad "room: all of it here, but: $(need_mb r/om:edge) MB"
+nk_fresh
+echo 'sha256:old l2 n2 n3' >> /fake/layers
+[ "$(need_mb r/om:edge)" = 1000 ] || bad "room: the same layers on another one below, but: $(need_mb r/om:edge) MB"
+( layers_full() { read -r _ size _ && echo "$size"; }
+  nk_fresh
+  [ -z "$(need_mb r/om:edge)" ] || bad "room: a layer's size missing, but: $(need_mb r/om:edge) MB"
+  exit "$fails" ) || fails=$?
+# (what a layer takes unpacked from the end of its file at ghcr: 100 MB packed and 200 MB unpacked, 10 % more. x5 for one
+# without an answer, not packed by gzip, with less than it has packed or too big for the 4 bytes)
+(
+  wget() {
+    o='' u='' auth=''
+    while [ $# -gt 0 ]; do case $1 in -O) o=$2 && shift ;; --header) auth=$2 && shift ;; http*) u=$1 ;; esac; shift; done
+    case $u in
+    "https://ghcr.io/token?scope=repository:a/om:pull") [ ! -e /fake/no_token ] && echo '{"token":"t1"}' ;;
+    https://ghcr.io/v2/a/om/blobs/sha256:full) [ "$auth" = "Authorization: Bearer t1" ] && printf '\000\000\200\014' >> "$o" ;;
+    https://ghcr.io/v2/a/om/blobs/sha256:less) printf '\001\000\000\000' >> "$o" ;;
+    https://ghcr.io/v2/a/om/blobs/sha256:big) printf '\000\000\200\077' >> "$o" ;;
+    *) return 1 ;;
+    esac
+  }
+  full() { echo "x $1 $2" | layers_full "${3:-ghcr.io/a/om}"; }
+  got="$(full 104857600 sha256:full) $(full 104857600 sha256:gone) $(full 104857600 -) $(full 104857600 sha256:less) $(full 900000000 sha256:big) $(full 104857600 sha256:full r/om)"
+  [ "$got" = "335544320 524288000 524288000 524288000 4500000000 524288000" ] || bad "room: a layer's size: $got"
+  : > /fake/no_token
+  [ "$(full 104857600 sha256:full)" = 524288000 ] || bad "room: no token, but: $(full 104857600 sha256:full)"
+  rm /fake/no_token
+  exit "$fails"
+) || fails=$?
 # (the schedule that can't be held: nothing downloaded, nothing offered)
 nk_fresh
 : > /fake/hold_fail

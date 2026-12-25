@@ -30,7 +30,7 @@ KEEP_BIG=0
 CHECK_EVERY=21600
 # the night's window: from the time set, retried every 10 minutes for 3 hours while the mower isn't in the dock
 WINDOW=180
-# MB free a part needs before it starts (OpenMower: its download x5 and 1 GB more)
+# MB free a part needs besides what it downloads (OpenMower: 1 GB)
 ROOM_APP=300
 ROOM_BUILD=800
 # OpenMower updated without a copy and not there or not seen running: looked at again every 10 minutes, a download 6 times
@@ -909,15 +909,15 @@ pull_image() {
 
 arch() { case $(uname -m) in aarch64 | arm64) echo arm64 ;; *) echo amd64 ;; esac; }
 # the layers of the newest image of ref for this machine, as compose's progress names them: "<first 12 of the digest>
-# <packed bytes>" a line, in the image's order. nothing when it can't be had
+# <packed bytes> <its digest when packed by gzip, else ->" a line, in the image's order. nothing when it can't be had
 layers() {
   dg=$(timeout $T_REGISTRY docker buildx imagetools inspect "$1" --format "{{range .Manifest.Manifests}}{{if and (eq .Platform.Architecture \"$(arch)\") (eq .Platform.OS \"linux\")}}{{.Digest}}{{end}}{{end}}" 2>/dev/null)
   # (an image for one platform only has no list to pick from: its own manifest)
   timeout $T_REGISTRY docker buildx imagetools inspect --raw "$(repo_of "$1")@${dg:-$(remote_digest "$1")}" 2>/dev/null | awk '
     BEGIN { RS = "{" }
     /"mediaType" *: *"[^"]*(layer|rootfs)/ && match($0, /"digest" *: *"sha256:[0-9a-f]+"/) {
-      d = substr($0, RSTART, RLENGTH); sub(/.*sha256:/, "", d)
-      if (match($0, /"size" *: *[0-9]+/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s); print substr(d, 1, 12), s }
+      d = substr($0, RSTART, RLENGTH); gsub(/.*sha256:|"/, "", d)
+      if (match($0, /"size" *: *[0-9]+/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s); print substr(d, 1, 12), s, (/[.+]gzip"/ ? "sha256:" d : "-") }
     }'
 }
 # MB the layers of file $1 take packed and what pulling them needs: x5 and 1 GB more
@@ -932,17 +932,46 @@ there_json() {
 }
 # the layers of the newest image of ref for this machine as docker keeps them (its diff ids), one a line
 diff_ids() { there_json "$1" RootFS.DiffIDs | tr -d '[]" ' | tr ',' '\n' | grep .; }
-# the MB the newest image of ref needs that the local image doesn't have yet: its missing layers, packed size x5.
-# nothing when any of it can't be had: then there's no telling, and that's no room. its layers from the file $3 when
-# they were just looked up
+# the images here with their layers as docker keeps them: "<id> <diff id>..." a line
+all_layers() {
+  docker images -aq --no-trunc 2>/dev/null | sort -u | xargs -r timeout $T_UP docker image inspect -f '{{.Id}} {{range .RootFS.Layers}}{{.}} {{end}}' 2>/dev/null
+}
+# the bytes each layer of stdin (lines of layers) from repository $1 takes, packed and unpacked: docker may keep both.
+# a gzip file ends with its unpacked size (4 bytes, 10 % more for the disk), asked at ghcr. packed x5 when that can't be
+# had or isn't it: more than 4 GB, or packed in pieces
+layers_full() {
+  local token='' f
+  case $1 in ghcr.io/*) token=$(wget -q -T 15 -O - "https://ghcr.io/token?scope=repository:${1#*/}:pull" 2>/dev/null | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p') ;; esac
+  (
+    while read -r _ size digest; do
+      {
+        full=
+        if [ -n "$token" ] && [ "$digest" != - ] && [ "$size" -gt 4 ] && f=$(mktemp); then
+          # (busybox's wget only takes a part of a file as the rest of one it has)
+          truncate -s $((size - 4)) "$f" &&
+            wget -c -q -T 15 --header "Authorization: Bearer $token" -O "$f" "https://ghcr.io/v2/${1#*/}/blobs/$digest" 2>/dev/null &&
+            [ "$(wc -c < "$f")" -eq "$size" ] && full=$(od -An -tu4 -j $((size - 4)) "$f" | tr -d ' ')
+          rm -f "$f"
+        fi
+        awk -v s="$size" -v f="${full:-0}" 'BEGIN {printf "%.0f\n", (f + 0 < s + 0 || s + 0 > 800000000) ? s * 5 : s + f * 1.1}'
+      } &
+    done
+    wait
+  )
+}
+# the MB the newest image of ref $1 needs: its layers from the first one on that no image here starts with. nothing when
+# they can't be had: then there's no telling, and that's no room. from the file $2 when they were just looked up
 need_mb() {
-  have=$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "$2" 2>/dev/null)
+  local ids sizes n
   ids=$(mktemp)
   sizes=$(mktemp)
   diff_ids "$1" > "$ids"
-  if [ -s "${3:-}" ]; then cut -d' ' -f2 "$3"; else layers "$1" | cut -d' ' -f2; fi > "$sizes"
+  if [ -s "${2:-}" ]; then cat "$2"; else layers "$1"; fi > "$sizes"
   if [ -s "$ids" ] && [ "$(wc -l < "$ids")" -eq "$(wc -l < "$sizes")" ]; then
-    paste -d' ' "$ids" "$sizes" | awk -v have=" $have " '{ if (index(have, " " $1 " ") == 0) s += $2 } END { printf "%d\n", s * 5 / 1048576 }'
+    n=$(all_layers | awk 'FNR == NR {id[n = NR] = $1; next} {for (i = 1; i <= n && $(i + 1) "" == id[i]; i++); if (i > m) m = i} END {print m ? m : 1}' "$ids" -)
+    # (a layer without an answer isn't none)
+    tail -n "+$n" "$sizes" | layers_full "$(repo_of "$1")" |
+      awk -v want=$(($(wc -l < "$sizes") + 1 - ${n:-0})) '$1 > 0 {s += $1; got++} END {if (got + 0 == want) printf "%d\n", s / 1048576}'
   fi
   rm -f "$ids" "$sizes"
 }
@@ -1313,10 +1342,10 @@ update_image() {
     outcome "$p" error compose
     return 1
   fi
-  # room for what it has to download (its missing layers x5, else as much as the image that runs) and some to spare.
+  # room for what it has to download (its missing layers, else as much as the image that runs) and some to spare.
   # (the layers looked up once: for the room and the bar)
   layers "$target" > "$STATE/layers"
-  need=$(need_mb "$target" "$before" "$STATE/layers")
+  need=$(need_mb "$target" "$STATE/layers")
   [ -n "$need" ] || need=$(($(image_bytes "$before") / 1048576))
   room_for $((need + ROOM_APP)) || { log "$p: not enough room (needs $need MB and $ROOM_APP to spare, $(free_mb) MB free), nothing changed"; outcome "$p" nospace "$need" "$(free_mb)"; return 1; }
   # kept before anything moves its tag (an image only built here is gone once its tag is on another one)
@@ -2070,7 +2099,7 @@ update_openmower() {
   older "${want#v}" 1.5.0 && exists "$PLANNER" && log "openmower: $want has no OM_PLANNER=external (from 1.5.0), the MowBite Planner won't work with it"
   # (the layers looked up once: for the room and the bar)
   layers "$target" > "$STATE/layers"
-  need=$(need_mb "$target" "$before" "$STATE/layers")
+  need=$(need_mb "$target" "$STATE/layers")
   free=$(free_mb)
   if [ -z "$need" ] || [ -z "$free" ] || [ $((need + 1024)) -gt "$free" ]; then
     log "openmower: not enough room for $target (needs ${need:-?} MB and 1 GB to spare, ${free:-?} MB free), it stays as it is"
@@ -2241,7 +2270,7 @@ back_openmower() {
   fi
   progress openmower prepare
   layers "$prev" > "$STATE/layers"
-  need=$(need_mb "$prev" "$before" "$STATE/layers")
+  need=$(need_mb "$prev" "$STATE/layers")
   free=$(free_mb)
   if [ -z "$need" ] || [ -z "$free" ] || [ $((need + 1024)) -gt "$free" ]; then
     log "openmower: not enough room for the version before (needs ${need:-?} MB and 1 GB to spare, ${free:-?} MB free), it stays as it is"
@@ -2337,8 +2366,7 @@ nokeep_look() {
 }
 # the images with any of the layers $1 (ids)
 holders_of() {
-  docker images -aq --no-trunc 2>/dev/null | sort -u | xargs -r timeout $T_UP docker image inspect -f '{{.Id}} {{range .RootFS.Layers}}{{.}} {{end}}' 2>/dev/null |
-    awk -v only=" $1" '{for (i = 2; i <= NF; i++) if (index(only, " " $i " ")) {print $1; next}}'
+  all_layers | awk -v only=" $1" '{for (i = 2; i <= NF; i++) if (index(only, " " $i " ")) {print $1; next}}'
 }
 # the containers on any of the images $1, there or stopped
 boxes_on() {
@@ -5056,7 +5084,7 @@ update_self() {
   fi
   # (the layers looked up once: for the room and the bar)
   layers "$me" > "$STATE/layers"
-  need=$(need_mb "$me" "$(image_of "$ME")" "$STATE/layers")
+  need=$(need_mb "$me" "$STATE/layers")
   [ -n "$need" ] || need=$(($(image_bytes "$(image_of "$ME")") / 1048576))
   if ! room_for $((need + ROOM_APP)); then
     log "the updater: not enough room (needs $need MB and $ROOM_APP to spare, $(free_mb) MB free), it stays as it is"
