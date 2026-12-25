@@ -336,6 +336,13 @@ a {
   font-weight: 600;
 }
 
+.badge.lost {
+  border-color: color-mix(in srgb, var(--error) 70%, transparent);
+  background: color-mix(in srgb, var(--error) 25%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
 .dim {
   margin: 0;
   font-size: 13px;

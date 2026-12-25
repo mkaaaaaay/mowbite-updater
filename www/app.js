@@ -107,8 +107,12 @@ const DE = {
   "nothing changed: the firmware couldn't be downloaded": 'nichts geändert: Die Firmware ließ sich nicht herunterladen',
   "The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.":
     'Auf der Platine des Mähers läuft gerade keine Firmware. Bis sie aufgespielt ist, kann der Mäher weder fahren noch mähen. Lass ihn im Dock stehen und versuche es noch einmal. Hilft das nicht, schalte den Mäher aus und wieder ein und versuche es erneut.',
-  'Install the firmware again': 'Firmware noch einmal aufspielen',
-  'By hand in a terminal on the mower:': 'Von Hand in einem Terminal auf dem Mäher:',
+  'Install firmware again': 'Firmware noch einmal aufspielen',
+  'Or in a terminal on the mower:': 'Oder in einem Terminal auf dem Mäher:',
+  'Firmware missing': 'Firmware fehlt',
+  "The mower's board isn't responding, updates wait.": 'Die Platine des Mähers antwortet nicht, Updates warten.',
+  "The last update of {name} didn't work": 'Das letzte Update von {name} hat nicht geklappt',
+  'Not this update: it only starts when you tap the button.': 'Dieses Update nicht: Es startet nur, wenn du auf den Knopf tippst.',
   "nothing changed: this version isn't compatible with the firmware on the mower's board": 'nichts geändert: Diese Version passt nicht zur Firmware auf der Platine des Mähers',
   "This version didn't start, it's left out until a newer one comes": 'Diese Version startete nicht, sie wird ausgelassen, bis eine neuere kommt',
   'With the OS': 'Mit dem OS',
@@ -873,6 +877,7 @@ function badge(p) {
   const a = avail(p.id) || (p.kind === 'os' ? 'os' : '');
   if (a === 'failed') return h('span', {class: 'badge bad', title: tr("This version didn't start, it's left out until a newer one comes")}, tr(BADGE.failed));
   // (a part not looked at yet, or no answer when it was)
+  if (p.id === 'openmower' && fwLost()) return h('span', {class: 'badge lost'}, tr('Firmware missing'));
   if (!BADGE[a]) return h('span', {class: 'badge'}, tr(a === 'unknown' && S('checked') ? 'Unknown' : 'Not checked yet'));
   return h('span', {class: 'badge' + (a === 'yes' || a === 'switch' ? ' new' : a === 'firmware' ? ' bad' : '')}, tr(BADGE[a]));
 }
@@ -1156,7 +1161,9 @@ const STATES = {MOWING: 'is mowing', DOCKING: 'is driving to the dock', UNDOCKIN
 function mowerLine() {
   const m = S('mower');
   let text;
-  if (m === '1') text = tr('Mower ready in the dock, updates can run.');
+  // (without firmware on the board OpenMower only knows it as idle somewhere)
+  if (fwLost()) text = tr("The mower's board isn't responding, updates wait.");
+  else if (m === '1') text = tr('Mower ready in the dock, updates can run.');
   // (idle without the dock's voltage: out of it, or the dock without power)
   else if (m === '0 IDLE') text = tr("Mower ready, but not in the dock, or the dock has no power. Updates wait until it's ready in the dock.");
   else if (m === '0 unknown') text = tr("OpenMower doesn't answer, updates wait.");
@@ -1165,7 +1172,7 @@ function mowerLine() {
     text = tr("Mower {what}. Updates wait until it's ready in the dock.", {what});
   }
   else text = tr("The updater can't reach OpenMower (MQTT), updates wait.");
-  return h('p', {class: 'state'}, h('span', {class: 'dot' + (m === '1' ? '' : ' wait')}), h('span', null, text));
+  return h('p', {class: 'state'}, h('span', {class: 'dot' + (m === '1' && !fwLost() ? '' : ' wait')}), h('span', null, text));
 }
 // "every night at 03:00", "Mon, Wed at 03:00", and for a tick "03:00, Mon, Wed"
 const dayNames = () => nightDays().map((d) => tr(DAY_NAMES[d - 1]));
@@ -1378,8 +1385,8 @@ function noFirmware(p) {
   const text = 'openmower update-firmware --tag ' + S('openmower_fw_put').split(' ')[2] + ' && openmower restart';
   return [
     h('p', {class: 'error'}, tr("The mower's board has no working firmware right now. The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.")),
-    h('div', {class: 'act'}, h('button', {class: 'control primary', 'data-key': 'fw:' + p.id, disabled: busy(), onclick: () => ask('fw=' + p.id)}, tr('Install the firmware again'))),
-    dim(tr('By hand in a terminal on the mower:')), h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text)),
+    h('div', {class: 'act'}, h('button', {class: 'control primary', 'data-key': 'fw:' + p.id, disabled: busy(), onclick: () => ask('fw=' + p.id)}, tr('Install firmware again'))),
+    dim(tr('Or in a terminal on the mower:')), h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:firmware', text)),
   ];
 }
 // an update to another version line of OpenMower, before it's tapped
@@ -1765,6 +1772,7 @@ function partCard(p) {
     !fixed && h('label', {class: 'check'},
       h('input', {type: 'checkbox', 'data-key': 'auto:' + id, checked: auto, onchange: (e) => setConf({[id + '_auto']: e.target.checked ? 1 : 0})}),
       tr('Automatically at night ({when})', {when: tickText()})),
+    auto && avail(id) === 'firmware' && S('openmower_both') && !fwLost() && !parked && dim(tr('Not this update: it only starts when you tap the button.')),
     inside.length > 0 && more(id, label, inside),
     kept.length > 0 && !parked && more('data:' + id, 'Data kept',
       dim(tr("Before each update the updater keeps a copy of this part's data on the mower, the newest two. Putting one back stops it, keeps what it has now first and starts it again, only with the mower ready in the dock.")),
@@ -1975,7 +1983,7 @@ function overview() {
     lines.push(dim(tr("More on OpenMower's card below.")));
   } else if (trouble) {
     const name = nameOf(trouble.p);
-    text = trouble.tone === 'bad' ? tr('Something went wrong with the last update of {name}', {name}) : tr("The last update of {name} didn't start", {name});
+    text = trouble.tone === 'bad' ? tr('Something went wrong with the last update of {name}', {name}) : tr(S(trouble.p.id) === 'rolled_back both' ? "The last update of {name} didn't work" : "The last update of {name} didn't start", {name});
     tone = trouble.tone;
     lines.push(dim(trouble.tone === 'bad' ? tr('More on its card below.') : tr('It runs the version before again. More on its card below.')));
   } else if (news.length) {
