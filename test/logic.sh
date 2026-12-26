@@ -1630,9 +1630,10 @@ for w in link folder env_file; do
   rm -rf /stkpl/.env
 done
 nk_fresh
+echo 'openmower latest' > "$CONF"
 update_openmower
 [ "$(get openmower_nokeep | cut -d' ' -f1,3-)" = "yes planner - r/om:edge,r/pl:before-1,r/pl:edge" ] && [ ! -e /stkpl/.env ] && ! grep -q '^changed_' /st/status ||
-  bad "nokeep: another channel with the planner on it, but: $(get openmower_nokeep), $(cat /stkpl/.env)"
+  bad "nokeep: another channel with the planner on it, but: $(get openmower_nokeep), $(cat /stkpl/.env 2> /dev/null)"
 (
   # (its image named the same on any)
   named_of() { echo r/pl:edge; }
