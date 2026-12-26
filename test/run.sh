@@ -516,8 +516,8 @@ services:
         COPY updater.sh /mbt-updater.sh
         CMD ["/start"]
       args:
-        OPENMOWER_IMAGE: $REG/$P-om:edge
-    image: $P-planner:edge
+        OPENMOWER_IMAGE: $REG/$P-om:\${OPENMOWER_VERSION:-edge}
+    image: $P-planner:\${OPENMOWER_VERSION:-edge}
     pull_policy: build
     container_name: $P-planner
     network_mode: bridge
@@ -1296,6 +1296,15 @@ r=$(nokeep 'MANUAL=1 NOKEEP=1 WHY=nokeep; update_part openmower; echo "$(get ope
 [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] && ! docker image inspect "$om_ran" > /dev/null 2>&1 &&
   ! docker image inspect "$pl_ran" > /dev/null 2>&1 && ok "the planner built again on it, what ran before gone" ||
   bad "the planner: $(docker inspect -f '{{.State.Status}} {{.Image}}' "$P-planner"), before: $(docker images -q "$om_ran" "$pl_ran" | tr '\n' ' ')"
+# (another version picked and back: the planner's .env goes with it)
+move om latest n2
+for w in "latest $N2" "edge $N1"; do
+  t=${w% *}
+  r=$(nokeep "sed -i '/^openmower /d' \"\$CONF\"; echo 'openmower $t' >> \"\$CONF\"; "'MANUAL=1 NOKEEP=1 WHY=nokeep; update_part openmower; echo "$(get openmower | cut -d" " -f1)|$(get planner | cut -d" " -f1)|$(grep -c "^gone_\|^nokeep_\|^changed_" "$STATUS")"' | tail -n1)
+  [ "$r" = "updated|updated|0" ] && runs_on "$P-om" "${w#* }" && [ "$(envv)" = "\"$t\"" ] && [ "$(cat "$STACKS/planner/.env")" = "OPENMOWER_VERSION=\"$t\"" ] &&
+    [ "$(docker inspect -f '{{.Config.Image}} {{.State.Running}}' "$P-planner")" = "$P-planner:$t true" ] && ok "to $t without a copy, the planner with it" ||
+    bad "to $t without a copy: $r, its .env $(envv), the planner $(docker inspect -f '{{.Config.Image}} {{.State.Status}}' "$P-planner"), its .env $(cat "$STACKS/planner/.env" 2> /dev/null)"
+done
 docker start "$P-updater" > /dev/null
 until_true "int(s.get('checked', 0)) >= int(s.get('started', '0').split(' ')[0]) and not s.get('looking')" 180 &&
   [ "$(val "s.get('planner_base_id')")" = "$N1" ] && ok "the updater on again, the planner on the new version" ||

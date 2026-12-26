@@ -140,10 +140,11 @@ line that gives it the folder.
   for an older version. With `OM_PLANNER=external` it builds the planner on the new version first (and sets
   `OPENMOWER_VERSION` in the planner's `.env` to it), then restarts OpenMower and the planner right after it. If the
   planner can't be built, OpenMower stays as it is. If the new version doesn't run, both go back.
-- **Without room for two versions:** its card then offers to delete the version that runs first (and what's built on
-  it, like the planner) and download the new one, only when you tap it. Until it runs the mower can't mow. If the new
-  one doesn't start, the old one comes from its registry again. A download that fails is tried again every 10 minutes,
-  6 times, and the card shows the command to do it by hand.
+- **Without room for two versions:** its card then offers to delete the version that runs first (and what's built on it,
+  like the planner) and download the new one, only when you tap it. If you picked another version, `OPENMOWER_VERSION`
+  in the planner's `.env` is set to it too. Until it runs the mower can't mow. If the new one doesn't start, the old one
+  comes from its registry again. A download that fails is tried again every 10 minutes, 6 times, and the card shows the
+  command to do it by hand.
 - **Firmware:** OpenMower and the firmware on the mower's board have to match. Before downloading a new version, the
   updater checks which firmware it needs. If yours isn't compatible, OpenMower stays unchanged, and its card offers to
   update both together. That only happens when you tap it, never at night, and only with the mower ready in the dock.

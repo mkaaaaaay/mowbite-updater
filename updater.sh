@@ -1999,6 +1999,16 @@ set_build_om() {
   [ -z "$made" ] || rm -f "$f"
   return 1
 }
+# what $2 says of container $3 with OPENMOWER_VERSION set to the tag of $1, nothing written (compose takes it over the .env)
+as_on() { (export OPENMOWER_VERSION="${1##*:}" && "$2" "$3"); }
+# whether build $1 can be set to base $2: its stack names it then, by the .env of its folder, one that can be written
+can_follow() {
+  local c d
+  c=$(box "$1")
+  d=$(label "$c" project.working_dir)
+  case ",$(label "$c" project.environment_file)," in ,, | *",$d/.env,"* | *,.env,*) ;; *) return 1 ;; esac
+  [ ! -L "$d/.env" ] && { [ ! -e "$d/.env" ] || [ -f "$d/.env" ]; } && [ "$(as_on "$2" base_of "$c")" = "$2" ]
+}
 # what's built on OpenMower's image and runs, built on its new version $1 before OpenMower restarts, OPENMOWER_VERSION
 # in their stack's .env set to its tag. noted pending with OpenMower they start right after it (om_builds), seen after
 # it (pf_seen). pf_parts "<part> <rollback tag> <its tag> <its new tag> <commit> <name> <how>" a line. 1 (2: the mower
@@ -2426,7 +2436,7 @@ back_openmower() {
 # form: status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or -> [<the new firmware> <the one put on when it goes back>]
 # form: status openmower_nokeep no prev|env|registry|holders|room <MB needed> <MB there>|box <container>|base <part>|github <part>
 nokeep_look() {
-  local target="$1" before="$2" ref="$3" repo="$4" both="$5" new only has need c p w back='' all
+  local target="$1" before="$2" ref="$3" repo="$4" both="$5" new only has need c p w x back='' all
   nk_holders=
   nk_parts=
   nk_wants=
@@ -2452,13 +2462,14 @@ nokeep_look() {
     [ "$c" != "$OM" ] || continue
     p=$(build_of "$c")
     if [ -z "$p" ] || [ "$(base_of "$c")" != "$ref" ]; then status openmower_nokeep no box "$c"; return 1; fi
-    # (built again on the new version only when that comes under the same tag)
-    [ "$target" = "$ref" ] || { status openmower_nokeep no base "$p"; return 1; }
+    # (the new version under another tag: only one that can be set to it)
+    [ "$target" = "$ref" ] || can_follow "$p" "$target" || { status openmower_nokeep no base "$p"; return 1; }
     w=$(rebuild_want "$p") || { status openmower_nokeep no github "$p"; return 1; }
     nk_parts="$nk_parts $p"
     nk_wants="$nk_wants$p $w
 "
-    back="$back,$(ref_of "$c")"
+    x=$(ref_of "$c")
+    [ "$target" != "$ref" ] && [ "$(as_on "$target" named_of "$c")" != "$x" ] || back="${back:+$back,}$x"
   done
   all=$(for c in $nk_holders; do tags_of "$c"; done | tr ' ' '\n' | grep . | sort -u)
   # shellcheck disable=SC2086
@@ -2835,12 +2846,18 @@ nokeep_go() {
 }
 # the builds removed with it that ran, built again on its tag $1 before it starts and started without a look: they wait
 # for its ROS master, and with OM_PLANNER=external it doesn't come up without the planner. nk_lack the ones that couldn't
-# be. a stopped one waits for OpenMower to run (rebuild_on_om)
+# be. a stopped one waits for OpenMower to run (rebuild_on_om). OPENMOWER_VERSION in their stack's .env goes with the tag
 nokeep_build() {
-  local p c
+  local p c base
   nk_lack=
   for p in $(gone_builds); do
     c=$(box "$p")
+    base=$(base_of "$c")
+    if [ "$base" != "$1" ] && [ "$(repo_of "$base")" = "$(repo_of "$1")" ]; then
+      set_build_om "$p" "$1" "$base" || log "$p: OPENMOWER_VERSION in its stack's .env can't be set to ${1##*:}"
+    fi
+    # (also of one stopped right after it was written)
+    keep_change "$p"
     [ "$(base_of "$c")" = "$1" ] && [ "$(gone_of "$c" | cut -d' ' -f3)" = running ] || continue
     # (not once more in the same run)
     rebuilt="$rebuilt $p"

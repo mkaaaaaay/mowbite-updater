@@ -59,10 +59,11 @@ inspect)
     case $fmt in
     '{{.Image}} {{.Name}}') echo "$(c "$n" image) /$n" ;;
     *Mounts*) c "$n" mounts ;;
-    *project.config_files*'|'*) echo "proj|/stk|/stk/compose.yaml|" ;;
+    *project.config_files*'|'*) if [ "$n" = pl ]; then echo "proj|/stkpl|/stk/compose.yaml|"; else echo "proj|/stk|/stk/compose.yaml|"; fi ;;
     *compose.service*) echo svc ;;
     *working_dir*) if [ "$n" = pl ]; then echo /stkpl; else echo /stk; fi ;;
     *config_files*) echo /stk/compose.yaml ;;
+    *environment_file*) echo ;;
     *compose.project*) echo proj ;;
     '{{.Image}}') c "$n" image ;;
     '{{.Config.Image}}') c "$n" ref ;;
@@ -1356,7 +1357,7 @@ diff_ids() { [ -e /fake/no_ids ] || printf 'l1\nn2\nn3\n'; }
 in_registry() { [ -e /fake/reg_down ] && return 2; ! grep -qxF "$1" /fake/reg_gone 2> /dev/null; }
 want_of() { [ -e /fake/gh_down ] && return 1; echo "$C1 v1.0.0 release"; }
 # (the planner's stack: OPENMOWER_VERSION in its .env, edge without it. what compose names, OpenMower's by its VERSION)
-plv() { v=$(sed -n 's/^OPENMOWER_VERSION="\(.*\)"$/\1/p' /stkpl/.env 2> /dev/null | tail -n1); echo "${v:-edge}"; }
+plv() { v=${OPENMOWER_VERSION:-$(sed -n 's/^OPENMOWER_VERSION="\(.*\)"$/\1/p' /stkpl/.env 2> /dev/null | tail -n1)}; echo "${v:-edge}"; }
 base_of() { [ "$1" = pl ] && echo "r/om:$(plv)"; }
 named_of() { if [ "$1" = pl ]; then echo "r/pl:$(plv)"; elif [ "$1" = om ]; then echo "r/om:$(om_version)"; else ref_of "$1"; fi; }
 context_of() { [ "$1" = pl ] && echo https://github.com/x/pl.git#main; }
@@ -1581,8 +1582,33 @@ update_openmower
 [ "$(get openmower_nokeep)" = "no prev" ] || bad "nokeep: one built here, but: $(get openmower_nokeep)"
 nk_fresh
 echo 'openmower latest' > "$CONF"
+(
+  # (its stack names one base whatever its .env says)
+  base_of() { [ "$1" = pl ] && echo r/om:edge; }
+  update_openmower
+  [ "$(get openmower_nokeep)" = "no base planner" ] || bad "nokeep: another channel, the planner can't be set to it, but: $(get openmower_nokeep)"
+  exit "$fails"
+) || fails=$?
+for w in link folder env_file; do
+  nk_fresh
+  case $w in link) ln -s /stk/.env /stkpl/.env ;; folder) mkdir /stkpl/.env ;; esac
+  (
+    [ "$w" != env_file ] || label() { case $2 in project.environment_file) echo /stkpl/other.env ;; project.working_dir) echo /stkpl ;; *) command docker inspect -f "$2" "$1" ;; esac; }
+    can_follow planner r/om:latest
+  ) && bad "nokeep: another channel, the planner's .env a $w, but it can be set"
+  rm -rf /stkpl/.env
+done
+nk_fresh
 update_openmower
-[ "$(get openmower_nokeep)" = "no base planner" ] || bad "nokeep: another channel with the planner on it, but: $(get openmower_nokeep)"
+[ "$(get openmower_nokeep | cut -d' ' -f1,3-)" = "yes planner - r/om:edge,r/pl:before-1,r/pl:edge" ] && [ ! -e /stkpl/.env ] && ! grep -q '^changed_' /st/status ||
+  bad "nokeep: another channel with the planner on it, but: $(get openmower_nokeep), $(cat /stkpl/.env)"
+(
+  # (its image named the same on any)
+  named_of() { echo r/pl:edge; }
+  update_openmower
+  [ "$(get openmower_nokeep | cut -d' ' -f1,3-)" = "yes planner r/pl:edge r/om:edge,r/pl:before-1" ] || bad "nokeep: another channel, the planner's tag comes back, but: $(get openmower_nokeep)"
+  exit "$fails"
+) || fails=$?
 nk_fresh
 printf 'VERSION="mine"\n' > /stk/.env
 echo 'openmower edge' > "$CONF"
@@ -2186,6 +2212,67 @@ nokeep
 [ "$(first 'compose pl .* build svc')" -lt "$(first 'compose pl up -d')" ] && [ "$(first 'compose pl up -d')" -lt "$(first '^restart openmower')" ] &&
   [ "$(first '^seen openmower')" -lt "$(first '^seen planner')" ] && [ "$(grep -c 'compose pl .* build svc' /fake/calls)" = 1 ] ||
   bad "external: not in its order: $(grep '^compose\|^restart\|^seen' /fake/calls | tr '\n' '|')"
+# another tag: the planner's .env goes with it, also of a stopped one. there's none yet, or it has more in it
+both_env() { echo "$(om_version) $(tr '\n' '|' < /stkpl/.env)"; }
+no_rest() { ! grep -q '^gone_\|^nokeep_\|^openmower_missing\|^changed_\|^pending_' /st/status && [ ! -e /stkpl/.env.before-update ] && [ ! -e /stk/.env.before-update ]; }
+for w in "running|" "running|MOWBITE_WORKERS=2\nOPENMOWER_VERSION=\"edge\"\n" "exited|"; do
+  nk_fresh
+  : > /fake/external
+  [ "${w%%|*}" = running ] || rm /fake/external
+  echo "${w%%|*}" > /fake/c/pl/status
+  # shellcheck disable=SC2059
+  [ -z "${w#*|}" ] || printf "${w#*|}" > /stkpl/.env
+  echo 'openmower latest' > "$CONF"
+  nokeep
+  [ "$(get openmower | cut -d' ' -f1,3)" = "updated latest" ] && [ "$(id om)" = sha256:new ] && [ "$(id pl)" = sha256:b1 ] && [ "$(ref_of pl)" = r/pl:latest ] &&
+    [ "$(get planner_base_id)" = sha256:new ] && no_rest && ! grep -q 'sha256:pl \|sha256:om ' /fake/layers || bad "another tag (${w%%|*}): $(get openmower), $(get planner), runs $(id om) $(id pl), $(cut -d' ' -f1 /st/status | tr '\n' ' ')"
+  case "$(both_env)" in 'latest OPENMOWER_VERSION="latest"|' | 'latest MOWBITE_WORKERS=2|OPENMOWER_VERSION="latest"|') ;; *) bad "another tag (${w%%|*}): $(both_env)" ;; esac
+  [ "$(cat /fake/c/pl/status)" = "$(echo "${w%%|*}" | sed 's/exited/created/')" ] || bad "another tag: the planner ${w%%|*} before, now $(cat /fake/c/pl/status)"
+done
+# (it doesn't run: both back on the one before. nothing deleted: nothing written)
+nk_fresh
+: > /fake/external
+echo sha256:new > /fake/nostart
+echo 'openmower latest' > "$CONF"
+nokeep
+[ "$(get openmower | cut -d' ' -f1)" = rolled_back ] && [ "$(id om)" = sha256:om ] && [ "$(ref_of om)" = r/om:edge ] && [ "$(id pl)" = sha256:b2 ] && [ "$(ref_of pl)" = r/pl:edge ] &&
+  [ "$(both_env)" = 'edge OPENMOWER_VERSION="edge"|' ] && running pl && no_rest && ! grep -q '^sha256:new ' /fake/layers ||
+  bad "another tag that doesn't run: $(get openmower), $(get planner), runs $(id om) $(id pl), $(both_env)"
+nk_fresh
+: > /fake/external
+: > /fake/rm_fail_om
+echo 'openmower latest' > "$CONF"
+nokeep
+[ "$(get openmower)" = "error remove" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && [ "$(om_version)" = edge ] && [ ! -e /stkpl/.env ] && no_rest ||
+  bad "another tag, OpenMower not removed: $(get openmower), runs $(id om) $(id pl), $(both_env)"
+# (the power gone once the planner's .env is written, and before it's noted as done)
+for w in build_image keep_change "keep_change running"; do
+  nk_fresh
+  : > /fake/external
+  echo 'openmower latest' > "$CONF"
+  (
+    if [ "$w" = build_image ]; then
+      build_image() { exit 9; }
+    else
+      keep_change() {
+        [ "$1" != planner ] || exit 9
+        rm -f /stk/.env.before-update
+        status changed_openmower
+      }
+    fi
+    nokeep
+  )
+  case $w in *" running") status result running ;; esac
+  [ "$(plv)" = latest ] && nokeep_busy || bad "another tag: not cut short in $w: $(both_env)"
+  held=
+  left_names
+  find_parts
+  recover
+  WHY=start MANUAL='' ANYWAY='' update_openmower
+  [ "$(get openmower | cut -d' ' -f1,3)" = "updated latest" ] && [ "$(id om)" = sha256:new ] && [ "$(ref_of pl)" = r/pl:latest ] && running pl && no_rest ||
+    bad "another tag, the power gone in $w: $(get openmower), $(get planner), runs $(id om) $(id pl), $(both_env), $(grep '^changed_\|^gone_\|^nokeep_' /st/status)"
+done
+rm -f "$CONF"
 # the new version doesn't run: the planner built on it goes with it, built again on the one before
 nk_fresh
 : > /fake/external
