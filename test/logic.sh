@@ -2774,6 +2774,21 @@ if on firmware; then
     [ "$(id om)" = sha256:om ] && running pl && [ -e /st/fw/v1.5.0.bin ] || bad "both, no copy: neither firmware on: $(nk_is)"
   fw_again
   [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean || bad "both, no copy: by hand: $(nk_is)"
+  # (the power gone while it goes on by hand: OpenMower and the planner on again as before, once more does it)
+  nkfw_fresh
+  printf '1\n1\n1\n1\n1\n1\n' > /fake/flash
+  (
+    # (the planner without an answer then either)
+    seen() { if [ "$1" = openmower ]; then om_seen "$@"; else [ "$(cat /fake/board)" != none ]; fi; }
+    run nokeep_both openmower
+  )
+  ( fw_send() { exit 9; }; fw_again ) > /dev/null 2>&1
+  ! running om && ! running pl || bad "both, no copy: by hand, not stopped for it: $(nk_is)"
+  left_names
+  left_off
+  running om && running pl && [ -z "$(get stopping)" ] && [ "$(get openmower_fw_put)" = "old v1.6.1 v1.5.0" ] || bad "both, no copy: by hand, cut short: $(nk_is), stopping $(get stopping)"
+  fw_again
+  [ "$(get openmower)" = "rolled_back both" ] && back_runs && nk_clean || bad "both, no copy: by hand after that: $(nk_is)"
   # the power gone: while the new firmware goes on, right after it, and while the one before does. on from there
   nk_cut() {
     nkfw_fresh

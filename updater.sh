@@ -1813,6 +1813,7 @@ fw_send() {
 fw_stop() {
   local p
   for p in openmower $(om_builds) "$@"; do
+    stops "$(box "$p")"
     docker stop -t 30 "$(box "$p")" > /dev/null 2>&1 || { log "$p: can't be stopped"; return 1; }
   done
 }
