@@ -178,6 +178,11 @@ exec)
     cat $F/sounds
     exit
     ;;
+  # (what OpenMower was started with)
+  *' cat /proc/1/environ')
+    if [ -e $F/environ ]; then tr '\n' '\0' < $F/environ; else printf 'ROS_DISTRO=noetic\0'; fi
+    exit
+    ;;
   esac
   [ -e $F/page ] || exit 1
   [ ! -e $F/page_until ] || [ "$(cat $F/clock)" -lt "$(cat $F/page_until)" ] || exit 1
@@ -1182,6 +1187,23 @@ for w in "0 false 0|none" "2 true 0|paused" "2 false 2|paused" "2 false 0|none" 
   [ "$(get openmower_held | cut -d' ' -f1)" = "${w#*|}" ] || bad "held (${w%|*}): $(get openmower_held)"
 done
 [ "$(get openmower_held)" = "params $(cat /fake/now)" ] || bad "held: without when: $(get openmower_held)"
+# (not on automatic now: what it starts with, from its file or in its legacy mode from its environment. neither can be
+# read: no telling)
+for w in "mower_logic:\n  automatic_mode: 2\n||automatic" "mower_logic:\n  automatic_mode: 1\n||none" "ll: {}\n||none" "\tx: 1\n||params" "-||params" \
+  "mower_logic:\n  automatic_mode: 1\n|OM_LEGACY_CONFIG_MODE=True\nOM_AUTOMATIC_MODE=2\n|automatic" \
+  "mower_logic:\n  automatic_mode: 2\n|OM_LEGACY_CONFIG_MODE=True\nOM_AUTOMATIC_MODE=1\n|none" "-|OM_LEGACY_CONFIG_MODE=True\n|none" "ll: {}\n|-|params"; do
+  fresh
+  f=${w%%|*} e=${w#*|} e=${e%|*}
+  # shellcheck disable=SC2059
+  if [ "$f" = - ]; then rm /vol/params/mower_params.yaml; else printf "$f" > /vol/params/mower_params.yaml; fi
+  # shellcheck disable=SC2059
+  case $e in '') ;; -) : > /fake/environ ;; *) printf "$e" > /fake/environ ;; esac
+  held_look
+  [ "$(get openmower_held | cut -d' ' -f1)" = "${w##*|}" ] || bad "held, not on automatic ($w): $(get openmower_held)"
+  rm -f /fake/environ
+done
+fresh
+rm /fake/om_logic
 echo exited > /fake/c/om/status
 held_look
 [ "$(get openmower_held | cut -d' ' -f1)" = none ] || bad "held: OpenMower stopped: $(get openmower_held)"
@@ -1237,7 +1259,7 @@ tidy
 fresh
 status after_self all
 rest_after_self
-[ "$(tr '\n' ' ' < "$REQ")" = "now openmower now mowbite " ] && [ -z "$(get after_self)" ] || bad "all of it again: $(cat "$REQ")"
+[ "$(tr '\n' ' ' < "$REQ")" = "now openmower all now mowbite all " ] && [ -z "$(get after_self)" ] || bad "all of it again: $(cat "$REQ")"
 rm -f "$REQ"
 status after_self mowbite openmower
 rest_after_self
@@ -1509,7 +1531,7 @@ for w in "none|0|error paused asked" "none|1900|updated" "paused|0|updated" "par
 done
 # (all asked for: its new version may only be found then, nothing was asked. as by itself, unless it was told)
 for w in "|0|error paused" "none|1900|error paused" "none|0|error paused asked" "paused|0|updated"; do
-  for a in all "mowbite all"; do
+  for a in all "mowbite all" "openmower all mowbite all"; do
     nk_fresh
     echo 99999 > /fake/free
     [ -z "${w%%|*}" ] || status openmower_held "${w%%|*}" $(($(cat /fake/now) - $(echo "$w" | cut -d'|' -f2)))
@@ -1566,6 +1588,15 @@ echo 99999 > /fake/free
   done
   exit "$fails"
 ) || fails=$?
+# (its file can't be read: not by itself, asked for it is)
+for w in "night||error params" "request|1|updated"; do
+  nk_fresh
+  echo 99999 > /fake/free
+  rm /vol/params/mower_params.yaml
+  a=${w#*|} a=${a%|*}
+  (keep_data() { :; } && WHY=${w%%|*} MANUAL=$a ANYWAY=$a update_openmower)
+  case $(get openmower) in "${w##*|}"*) ;; *) bad "what it starts with can't be read (${w%%|*}): $(get openmower)" ;; esac
+done
 nk_fresh
 echo 99999 > /fake/free
 om_set 2 false 1

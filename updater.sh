@@ -98,9 +98,23 @@ docked() { [ "$(mower)" = 1 ]; }
 board_on() { awk -v v="$(mqtt sensors/om_v_battery/data)" 'BEGIN {exit !(v + 0 >= 10)}'; }
 # mower_logic's params as OpenMower has them right now (rosparam's yaml), nothing when they can't be had
 om_params() { timeout 20 docker exec "$OM" bash -lc '. /opt/open_mower_ros/devel/setup.bash && rosparam get /mower_logic' 2> /dev/null; }
+# what OpenMower was started with, a line each
+om_environ() { timeout 20 docker exec "$OM" cat /proc/1/environ 2> /dev/null | tr '\0' '\n'; }
+# the automatic_mode OpenMower starts with, a line each time it's set: in its legacy mode from its environment, else from
+# its mower_params.yaml. 1 when that can't be read
+start_mode() {
+  local e
+  e=$(om_environ)
+  [ -n "$e" ] || return 1
+  if printf '%s\n' "$e" | grep -qix 'OM_LEGACY_CONFIG_MODE=\(true\|1\)'; then
+    printf '%s\n' "$e" | sed -n 's/^OM_AUTOMATIC_MODE=//p'
+  else
+    file_mode
+  fi
+}
 # what of OpenMower's its restart would end, so it would set off by itself: paused on automatic (its pause, or with
-# rain_mode 2 its wait after rain, which it doesn't say), automatic only in its mower_params.yaml (a mode set while it
-# runs is gone then), or params that can't be read. nothing for none of them
+# rain_mode 2 its wait after rain, which it doesn't say), automatic only in what it starts with (a mode set while it
+# runs is gone then), or either of them can't be read. nothing for none of them
 om_held() {
   local p a m r
   p=$(om_params)
@@ -108,7 +122,9 @@ om_held() {
   case $a:$m:$r in [0-9]:true:[0-9] | [0-9]:false:[0-9]) ;; *) echo params && return ;; esac
   if [ "$a" = 2 ]; then
     if [ "$m" = true ] || [ "$r" = 2 ]; then echo paused; fi
-  elif file_mode | grep -qx 2; then
+  elif ! a=$(start_mode); then
+    echo params
+  elif printf '%s\n' "$a" | grep -qx 2; then
     echo automatic
   fi
 }
@@ -1641,7 +1657,7 @@ services_at() {
 }
 # OpenMower runs on v2 hardware, the one with firmware of its own on the board: v1 runs the same image. from what it was
 # started with, its legacy mode sets it only there
-om_v2() { timeout 20 docker exec "$OM" cat /proc/1/environ 2> /dev/null | tr '\0' '\n' | grep -qx 'HARDWARE_PLATFORM=2'; }
+om_v2() { om_environ | grep -qx 'HARDWARE_PLATFORM=2'; }
 # OpenMower's image $1 in its registry needs other firmware on the board than the one that runs, which has the board's
 # services. 1: it doesn't. 2: no telling, also on v1 hardware and while the motors are off for the firmware (the board has
 # another one then)
@@ -5366,11 +5382,11 @@ update_self() {
 # (a request from its page or MowBite is waiting)
 asked() { [ -s "$REQ" ]; }
 # the rest of a request that waited for its own update, asked for again at its start: each part on its own (all of
-# them: itself is done), before its first look (that one stops for it)
+# them: itself is done, noted as one of all), before its first look (that one stops for it)
 rest_after_self() {
   local a
   [ -n "$(get after_self)" ] || return 0
-  for a in $(get after_self); do if [ "$a" = all ]; then part_ids; else echo "$a"; fi; done | sed 's/^/now /' >> "$REQ"
+  for a in $(get after_self); do if [ "$a" = all ]; then part_ids | sed 's/$/ all/'; else echo "$a"; fi; done | sed 's/^/now /' >> "$REQ"
   status after_self
 }
 # the look whether there's something new, for its page while it lasts (looking). a request that comes in meanwhile
@@ -5664,7 +5680,8 @@ while :; do
       mode) mode_req=$b ;;
       # (all: itself too, first)
       now)
-        parts="$parts $a"
+        # (<part> all: one of all, see rest_after_self)
+        parts="$parts $a${b:+ $b}"
         [ "$a" = all ] && self=1
         ;;
       self) self=1 ;;

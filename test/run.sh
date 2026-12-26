@@ -179,7 +179,8 @@ img() {
       printf '{\n  "type": "%sService",\n  "version": %s\n}\n' "${s%:*}" "${s#*:}" > "$dir/services/$(echo "${s%:*}" | tr '[:upper:]' '[:lower:]')_service.json"
     done
     : > "$dir/setup.bash"
-    printf '#!/bin/sh\nprintf '"'"'"%%s"\\n---\\n'"'"' "$(cat /state/reason-%s 2> /dev/null)"\n' "$2" > "$dir/rostopic"
+    # (a layer of its own for each run: the update without a copy deletes every image that shares the old one's)
+    printf '#!/bin/sh\n# %s\nprintf '"'"'"%%s"\\n---\\n'"'"' "$(cat /state/reason-%s 2> /dev/null)"\n' "$P" "$2" > "$dir/rostopic"
     printf '#!/bin/sh\n[ "$2" = /mower_logic ] && exec cat /state/mower_logic.yaml\n[ -e /state/xbot-fail ] && exit 1\ncat /state/xbot.yaml 2> /dev/null\nexit 0\n' > "$dir/rosparam"
   fi
   {
