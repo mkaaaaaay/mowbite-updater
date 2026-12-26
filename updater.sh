@@ -119,12 +119,12 @@ held_look() {
   ! running "$OM" || w=$(om_held)
   status openmower_held "${w:-none}" "$(now)"
 }
-# whether a person asks for its restart after hearing that it ends nothing (up to half an hour ago: the updater itself
-# may go first)
-told_none() {
+# what a person heard of that before asking for its restart, nothing once it's half an hour ago (the updater itself may go
+# first)
+heard() {
   # shellcheck disable=SC2046
   set -- $(get openmower_held)
-  [ "$1" = none ] && [ $(($(now) - $2)) -le 1800 ]
+  [ $(($(now) - ${2:-0})) -gt 1800 ] || echo "$1"
 }
 # what stands against OpenMower's restart: by itself, or asked for but only since then. nothing for a person who knows or
 # whose app didn't ask (ANYWAY)
@@ -2181,7 +2181,7 @@ update_openmower() {
   ph=$(held_why)
   if [ -n "$ph" ]; then
     log "openmower: it could set off after its restart ($ph), it stays as it is"
-    outcome openmower error "$ph" ${MANUAL:+asked}
+    outcome openmower error "$ph" ${ASKED:+asked}
     return 1
   fi
   # (asked before GBs are downloaded for nothing, again before the restart)
@@ -2287,7 +2287,7 @@ update_openmower() {
     5) outcome openmower error schedule "$at" && return 2 ;;
     6) outcome openmower error data ;;
     7) outcome openmower error planner ;;
-    8) outcome openmower error "$ph" ${MANUAL:+asked} ;;
+    8) outcome openmower error "$ph" ${ASKED:+asked} ;;
     *) outcome openmower error pull ;;
     esac
     return 1
@@ -2340,7 +2340,7 @@ update_openmower() {
 # of the automatic updates, it runs again when the one before doesn't answer
 back_openmower() {
   local ref repo before prev need free back failed at ph ANYWAY=
-  told_none || ANYWAY=1
+  [ "$(heard)" = none ] || ANYWAY=1
   if nokeep_busy; then
     log "openmower: its update without a copy isn't done, that goes on first"
     outcome openmower error nokeep
@@ -2607,7 +2607,7 @@ nokeep_rm() {
   local p c at ph why=
   if exists "$OM"; then
     if [ -z "$held" ] && ! hold openmower; then why=hold; elif at=$(soon); then why="schedule $at"
-    elif ph=$(held_why) && [ -n "$ph" ]; then why="$ph${MANUAL:+ asked}"; elif ! docked; then why=not_docked; fi
+    elif ph=$(held_why) && [ -n "$ph" ]; then why="$ph${ASKED:+ asked}"; elif ! docked; then why=not_docked; fi
   fi
   [ -n "$why" ] || for p in $(noted) openmower; do
     c=$(get "gone_$p" | cut -d' ' -f1)
@@ -5426,7 +5426,13 @@ run() {
   nokeep_both) MANUAL=1 NOKEEP=1 BOTH=1 ;;
   both) MANUAL=1 BOTH=1 ;;
   esac
-  [ -z "$MANUAL" ] || told_none || ANYWAY=1
+  ASKED=
+  # (all asked for without hearing anything: its new version may only be found in this run, left as it is then too)
+  [ -z "$MANUAL" ] || case "$(heard): $* " in
+  none:*) ASKED=1 ;;
+  :*" all "*) ;;
+  *) ANYWAY=1 ;;
+  esac
   waited=
   for p in $parts; do
     # (built on OpenMower's new version in this run already)

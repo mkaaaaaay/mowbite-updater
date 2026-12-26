@@ -1506,6 +1506,18 @@ for w in "none|0|error paused asked" "none|1900|updated" "paused|0|updated" "par
   case $(get openmower) in "${w##*|}"*) ;; *) bad "asked for, held (${w%|*}): $(get openmower)" ;; esac
   case $w in none\|0*) [ "$(id om)" = sha256:om ] && ! called '^restart openmower' && ! grep -q ':rb-\|^pending_' /fake/refs /st/status || bad "asked for, paused since: not as it was: $(id om)" ;; esac
 done
+# (all asked for: its new version may only be found then, nothing was asked. as by itself, unless it was told)
+for w in "|0|error paused" "none|1900|error paused" "none|0|error paused asked" "paused|0|updated"; do
+  for a in all "mowbite all"; do
+    nk_fresh
+    echo 99999 > /fake/free
+    [ -z "${w%%|*}" ] || status openmower_held "${w%%|*}" $(($(cat /fake/now) - $(echo "$w" | cut -d'|' -f2)))
+    om_set 2 true 0
+    # shellcheck disable=SC2086
+    (find_parts() { :; } && part_ids() { echo openmower; } && tidy() { :; } && check_all() { :; } && run request $a)
+    case $w:$(get openmower) in *"|updated:updated "* | *"|$(get openmower):"*) ;; *) bad "$a asked for, held (${w%|*}): $(get openmower)" ;; esac
+  done
+done
 nk_fresh
 status openmower_held none "$(cat /fake/now)"
 om_set 2 true 0

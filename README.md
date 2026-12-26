@@ -298,7 +298,9 @@ network.
   another value, `-` when the file can't be read
 - `POST ?held`: whether a restart of OpenMower by hand would end its pause, then in `status.openmower_held` with the
   time: `none`, `paused`, `automatic` (only `mower_params.yaml` says so) or `params` (can't be read). Asked for within
-  half an hour after `none`, an update isn't done if it's paused meanwhile (`status.openmower` `error paused asked`)
+  half an hour after `none`, an update isn't done if it's paused meanwhile (`status.openmower` `error paused asked`).
+  Without asking, `?now=openmower` ends a pause and `?now` leaves a paused OpenMower as it is, like at night (`error
+  paused`)
 - `POST ?containers`: the containers of your stacks into the GET's `containers` (name, stack, state, since, restarts,
   image). `POST ?logs=<name>`: that container's last lines with passwords and logins out, then `GET ?logs`.
   `POST ?restart=<name>`: a running one of that list started again (OpenMower only idle in its dock, never next to
