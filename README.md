@@ -119,8 +119,8 @@ line that gives it the folder.
 - **OpenMower's own pause.** By itself it doesn't restart OpenMower for an update while that is in automatic mode and
   paused, or set to wait after rain (rain_mode 2, the wait isn't known), nor while only its mower_params.yaml says
   automatic, nor when its settings can't be read: the mower could set off after the restart. It tries again the next
-  night, tapping "Update" does it anyway. A calibration or sound settings still waiting for the dock are dropped then,
-  sent again they're written.
+  night. When started manually, the page asks first, and "Restart anyway" proceeds. A calibration or sound settings
+  still waiting for the dock are dropped then, sent again they're written.
 - **Itself first.** It updates itself before the apps: with "Update" on its own card or "Update all", and at night
   before the automatic updates, also when the mower isn't in the dock (its own update doesn't touch the mower). Its
   newest version then updates the apps. If its new version doesn't come up and answer for 45 seconds, the one before
@@ -128,9 +128,9 @@ line that gives it the folder.
 - **Data and going back.** If a new MowBite doesn't start and had changed the format of its data, it goes back to the
   version before with its data from before the update, and keeps the newer data. OpenMower's map and
   `mower_params.yaml` only go back when you tap it.
-- **Stopped halfway** (power gone): at its next start it puts things back or finishes checking. Only if the power goes
-  in the few seconds it swaps itself for its new version, it may not come back: then tap "Update" on its stack in
-  Dockge.
+- **Stopped halfway** (power gone): at its next start it puts things back or finishes checking, and starts what it had
+  stopped for a restart. Only if the power goes in the few seconds it swaps itself for its new version, it may not come
+  back: then tap "Update" on its stack in Dockge.
 
 <details>
 <summary><b>OpenMower and the planner</b></summary>
@@ -293,6 +293,9 @@ network.
   also while the mower is out, without a restart. `status.mode` says how it went (`written`, `same` when it was there
   already, `refused` with why), `status.mode_value` what the file has: `0`, `1`, `2`, `none` without it, `other` for
   another value, `-` when the file can't be read
+- `POST ?held`: whether a restart of OpenMower by hand would end its pause, then in `status.openmower_held` with the
+  time: `none`, `paused`, `automatic` (only `mower_params.yaml` says so) or `params` (can't be read). Asked for within
+  half an hour after `none`, an update isn't done if it's paused meanwhile (`status.openmower` `error paused asked`)
 - `POST ?containers`: the containers of your stacks into the GET's `containers` (name, stack, state, since, restarts,
   image). `POST ?logs=<name>`: that container's last lines with passwords and logins out, then `GET ?logs`.
   `POST ?restart=<name>`: a running one of that list started again (OpenMower only idle in its dock, never next to

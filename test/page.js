@@ -187,6 +187,93 @@ const STATUS = JSON.stringify({
     const r = run("result({id: 'openmower', kind: 'openmower'})");
     if (!r || r.level !== 'warn' || !r.text.includes(want)) bad('openmower ' + why + ': ' + JSON.stringify(r));
   }
+  // what restarts OpenMower by hand: looked at first (held), asked for at once when it ends nothing, else a question on
+  // the card it was tapped on. the rest goes as it is
+  const posts = [];
+  const plain = ctx.fetch;
+  ctx.fetch = async (u, o) => (o && o.method === 'POST' ? (posts.push(u.split('?')[1]), {ok: true, status: 200, text: async () => (heldBad && u.endsWith('?held') ? 'bad' : 'ok')}) : plain());
+  let heldBad = false;
+  const omPart = [{id: 'openmower', kind: 'openmower', container: 'om'}, {id: 'mowbite', kind: 'image', container: 'mb'}];
+  const says = async (held, avail = 'yes x') => {
+    answer = {status: 200, text: JSON.stringify({...room, parts: omPart, status: {...room.status, openmower: '', openmower_available: avail, openmower_held: held}})};
+    await run('load()');
+  };
+  for (const [query, where] of [['now=openmower', 'openmower'], ['now', 'overview'], ['back=openmower', 'openmower'], ['nokeep=openmower', 'openmower'], ['data=openmower-17', 'openmower'], ['restart=om', 'containers']]) {
+    posts.length = 0;
+    run('asked = false; before = null');
+    await says('none 5');
+    run(`ask('${query}')`);
+    await wait(20);
+    if (posts.join() !== 'held' || !run('busy()')) bad(query + ': not looked at first: ' + posts);
+    await says('none 5');
+    if (posts.join() !== 'held') bad(query + ': an answer from before taken: ' + posts);
+    await says('none 6');
+    await wait(20);
+    if (posts.join() !== 'held,' + query) bad(query + ': nothing ended, not asked for: ' + posts);
+    // (paused: the question, nothing before it, cancelled for good)
+    for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'mower_params.yaml is set'], ['params', "Couldn't check whether"]]) {
+      posts.length = 0;
+      run('asked = false; before = null');
+      run(`ask('${query}')`);
+      await wait(20);
+      await says(why + ' ' + Math.random());
+      await wait(20);
+      let q = run(`h('div', null, heldHere('${where}'))`);
+      if (posts.join() !== 'held' || !q.textContent.includes(want)) bad(query + ', ' + why + ': ' + posts + ', ' + q.textContent);
+      if (run("heldHere('elsewhere')")) bad(query + ': asked on another card');
+      if (find(q, 'held:yes').textContent !== (query.startsWith('nokeep') ? 'Delete and update anyway' : 'Restart anyway')) bad(query + ': confirmed as ' + find(q, 'held:yes').textContent);
+      // (the button it was tapped on gone meanwhile, the others that update OpenMower wait)
+      const card = run(`h('div', null, partCard(PARTS()[0]), overview())`);
+      if (!!find(card, 'now:openmower') !== (where !== 'openmower') || !!find(card, 'all') !== (where !== 'overview')) bad(query + ': its button next to the question');
+      for (const b of ['now:openmower', 'all']) if (find(card, b) && find(card, b).getAttribute('disabled') === null) bad(query + ': ' + b + ' not waiting for the question');
+      find(q, 'held:no').click();
+      await wait(20);
+      if (posts.join() !== 'held' || run('before')) bad(query + ': cancelled, but ' + posts);
+      run(`ask('${query}')`);
+      await wait(20);
+      await says(why + ' ' + Math.random());
+      q = run(`h('div', null, heldHere('${where}'))`);
+      find(q, 'held:yes').click();
+      await wait(20);
+      if (posts.join() !== 'held,held,' + query) bad(query + ': confirmed, but ' + posts);
+    }
+  }
+  // (an updater that doesn't know it, one that doesn't say: as one that can't be read)
+  run('asked = false; before = null');
+  posts.length = 0;
+  heldBad = true;
+  run("ask('now=openmower')");
+  await wait(20);
+  if (run('before && before.why') !== 'params') bad('held turned down: ' + run('JSON.stringify(before)'));
+  heldBad = false;
+  run("ask('now=openmower')");
+  await wait(20);
+  run('before.at -= 41000');
+  await run('load()');
+  if (run('before && before.why') !== 'params' || posts.includes('now=openmower')) bad('held not said: ' + posts);
+  for (const query of ['now=mowbite', 'back=mowbite', 'restart=mb', 'data=mowbite-17', 'check', 'room']) {
+    run('asked = false; before = null');
+    posts.length = 0;
+    run(`ask('${query}')`);
+    await wait(20);
+    if (posts.join() !== query) bad(query + ': ' + posts);
+  }
+  run('asked = false; before = null');
+  await says('none 5', 'no x');
+  posts.length = 0;
+  run("ask('now')");
+  await wait(20);
+  if (posts.join() !== 'now') bad('all without OpenMower: ' + posts);
+  run('asked = false; failed = null');
+  // (tapped, and paused since then)
+  for (const [why, want] of [['paused', 'since you tapped'], ['automatic', 'since you tapped'], ['params', "couldn't check whether"]]) {
+    room.status.openmower = 'error ' + why + ' asked';
+    answer = {status: 200, text: JSON.stringify(room)};
+    await run('load()');
+    const r = run("result({id: 'openmower', kind: 'openmower'})");
+    if (!r || r.level !== 'warn' || !r.text.startsWith('not restarted') || !r.text.includes(want)) bad('openmower ' + why + ' asked: ' + JSON.stringify(r));
+  }
+  ctx.fetch = plain;
   // a new OpenMower for other firmware: said on its card once, without a button, not counted. one that fits: as before
   for (const [avail, state, needs, line, want] of [
     ['yes x', '', 'sha256:n sha256:r yes', '1.5 1.6', 'OpenMower 1.6 needs'],

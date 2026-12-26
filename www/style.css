@@ -418,6 +418,14 @@ a {
   background: var(--warn-fill);
 }
 
+.warn p {
+  margin: 0;
+}
+
+.warn p + p {
+  margin-top: 8px;
+}
+
 .error {
   border: 1px solid color-mix(in srgb, var(--error) 80%, transparent);
   background: var(--error-fill);

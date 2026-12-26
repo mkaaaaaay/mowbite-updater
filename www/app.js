@@ -254,6 +254,20 @@ const DE = {
     'nicht automatisch gestartet: In mower_params.yaml ist der Automatikmodus eingestellt, gerade läuft OpenMower aber in einem anderen Modus. Nach einem Neustart könnte der Mäher von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
   'not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.':
     'nicht automatisch gestartet: Ob OpenMower pausiert ist, ließ sich nicht prüfen. Ein Neustart würde eine Pause beenden, und der Mäher könnte von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
+  'not restarted: since you tapped, OpenMower was paused or its mode was changed. After a restart, the mower could have started moving on its own. Tap again if you want to restart anyway.':
+    'nicht neu gestartet: Seit deinem Tippen wurde OpenMower pausiert oder sein Modus geändert. Nach einem Neustart hätte der Mäher von selbst losfahren können. Tippe noch einmal, wenn du trotzdem neu starten willst.',
+  "not restarted: right before the restart, couldn't check whether OpenMower is paused. Tap again if you want to restart anyway.":
+    'nicht neu gestartet: Direkt vor dem Neustart ließ sich nicht prüfen, ob OpenMower pausiert ist. Tippe noch einmal, wenn du trotzdem neu starten willst.',
+  'Checking whether OpenMower is paused…': 'Es wird geprüft, ob OpenMower pausiert ist…',
+  'OpenMower is in automatic mode and paused, or may be waiting because of rain. The restart will end that, and the mower can then start moving on its own.':
+    'OpenMower ist im Automatikmodus und pausiert oder wartet möglicherweise wegen Regen. Der Neustart beendet das, danach kann der Mäher von selbst losfahren.',
+  'mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After the restart, the mower can start moving on its own.':
+    'In mower_params.yaml ist der Automatikmodus eingestellt, gerade läuft OpenMower aber in einem anderen Modus. Nach dem Neustart kann der Mäher von selbst losfahren.',
+  "Couldn't check whether OpenMower is paused. The restart will end any pause, and the mower can then start moving on its own.":
+    'Ob OpenMower pausiert ist, ließ sich nicht prüfen. Der Neustart beendet eine Pause, danach kann der Mäher von selbst losfahren.',
+  'Restart anyway': 'Trotzdem neu starten',
+  'Delete and update anyway': 'Trotzdem löschen und aktualisieren',
+  'Cancel': 'Abbrechen',
   "nothing restarted: MowBite's schedule couldn't be held (mqtt)": 'nichts neu gestartet: Der Zeitplan von MowBite ließ sich nicht anhalten (MQTT)',
   "nothing changed: its data couldn't be kept first": 'nichts geändert: Seine Daten ließen sich vorher nicht sichern',
   'there is no version before to go back to': 'es gibt keine vorige Version zum Zurückgehen',
@@ -320,8 +334,12 @@ const DE = {
   "OpenMower isn't back yet": 'OpenMower ist noch nicht zurück',
   "MowBite OS didn't run, OpenMower runs again": 'MowBite OS lief nicht, OpenMower läuft wieder',
   "More on OpenMower's card below.": 'Mehr auf der Karte von OpenMower unten.',
-  "MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower comes back as it was.":
-    'MowBite OS kann auf diesem Mäher an die Stelle von OpenMower treten. Die Daten von OpenMower werden gesichert und OpenMower gestoppt, dann wird MowBite OS gestartet und geprüft. Läuft es nicht wie erwartet, kommt OpenMower zurück, wie es war.',
+  "MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower starts again.":
+    'MowBite OS kann auf diesem Mäher an die Stelle von OpenMower treten. Die Daten von OpenMower werden gesichert und OpenMower gestoppt, dann wird MowBite OS gestartet und geprüft. Läuft es nicht wie erwartet, startet OpenMower wieder.',
+  'If OpenMower has to start again, any pause or wait after rain ends. In automatic mode, the mower can then start moving on its own.':
+    'Muss OpenMower wieder starten, sind eine Pause und das Warten nach Regen vorbei. Im Automatikmodus kann der Mäher dann von selbst losfahren.',
+  'That includes its own schedule from back then. If a start is scheduled, the mower can start moving on its own.':
+    'Dazu gehört auch sein Zeitplan von damals. Ist darin ein Start eingetragen, kann der Mäher von selbst losfahren.',
   "MowBite OS takes over OpenMower's map and mower_params.yaml.": 'MowBite OS übernimmt die Karte und die mower_params.yaml von OpenMower.',
   "MowBite OS starts with its own map and settings from the last time it ran, not with OpenMower's current ones.":
     'MowBite OS startet mit seiner eigenen Karte und seinen Einstellungen vom letzten Mal, nicht mit den jetzigen von OpenMower.',
@@ -361,10 +379,10 @@ const DE = {
   'After that, OpenMower uses its schedule from before the switch again. If a start is scheduled or OpenMower is in automatic mode, the mower will start moving on its own.': 'Danach gilt wieder der OpenMower-Zeitplan von vor dem Umstieg. Ist darin ein Start eingetragen oder ist OpenMower im Automatikmodus, fährt der Mäher von selbst los.',
   'Really continue?': 'Wirklich fortsetzen?',
   'Switching to MowBite OS': 'Wechsel zu MowBite OS',
-  "If MowBite OS doesn't run as it should, OpenMower comes back as it was.": 'Läuft MowBite OS nicht wie erwartet, kommt OpenMower zurück, wie es war.',
+  "If MowBite OS doesn't run as it should, OpenMower starts again.": 'Läuft MowBite OS nicht wie erwartet, startet OpenMower wieder.',
   'The mower can mow again once OpenMower runs.': 'Der Mäher kann wieder mähen, sobald OpenMower läuft.',
-  "MowBite OS didn't run as it should: {why}. OpenMower comes back as it was.": 'MowBite OS lief nicht wie erwartet: {why}. OpenMower kommt zurück, wie es war.',
-  'The switch was given up: {why}. OpenMower comes back as it was.': 'Der Wechsel wurde abgebrochen: {why}. OpenMower kommt zurück, wie es war.',
+  "MowBite OS didn't run as it should: {why}. OpenMower starts again.": 'MowBite OS lief nicht wie erwartet: {why}. OpenMower startet wieder.',
+  'The switch was given up: {why}. OpenMower starts again.': 'Der Wechsel wurde abgebrochen: {why}. OpenMower startet wieder.',
   'the schedule starts the mower {when}': 'der Zeitplan startet den Mäher {when}',
   "MowBite's schedule couldn't be held": 'der Zeitplan von MowBite ließ sich nicht anhalten',
   "the mower wasn't ready in the dock": 'der Mäher stand nicht bereit im Dock',
@@ -623,7 +641,7 @@ function taken() {
   return {since: /^\d+$/.test(since || '') ? Number(since) : null, what: what.filter((w) => w && w !== 'check')};
 }
 // something on its way or running: the other requests wait for it
-const working = () => asked || (!!st && (st.requested || taken().what.length > 0 || running() || !!restarting()));
+const working = () => asked || (!!before && !before.why) || (!!st && (st.requested || taken().what.length > 0 || running() || !!restarting()));
 // (shown in another page or without an answer: nothing to change from here)
 const busy = () => locked || lost() || working();
 // a request as the updater notes it when it takes it ("now:<part>", "data:<part>", "free", ...)
@@ -669,6 +687,7 @@ async function load() {
     if (asked && running()) askedRan = true;
     // (a moment after asking: an answer from before it may not know of it yet)
     if (Date.now() - askedAt > 4000 && !st.requested && !taken().what.length && !running()) asked = false;
+    heldLook();
   }
   if (dirty || stateKey() !== shownKey) render();
 }
@@ -708,7 +727,57 @@ function whereOf(query) {
   if (k === 'containers' || k === 'logs' || k === 'restart') return 'containers';
   return 'overview';
 }
-function ask(query, body) {
+// what restarts OpenMower by hand: the updater looks first whether that would end its pause (?held, it says so in
+// openmower_held with a new time), then it's asked for, or a question comes on the card it was tapped on. why: what it
+// said, params when it doesn't in 40 seconds or can't
+let before = null;
+function restartsOm(query) {
+  const om = PARTS().find((p) => p.kind === 'openmower');
+  if (!om) return false;
+  return query === 'now' ? hasNews(om) : whereOf(query) === om.id || query === 'restart=' + om.container;
+}
+function lookHeld(query) {
+  const mine = (before = {query, said: S('openmower_held'), at: Date.now(), why: null});
+  failed = null;
+  render();
+  post('held').then(() => setTimeout(load, 1500), () => before === mine && heldSays('params'));
+}
+function heldSays(why) {
+  if (why === 'none') return send(before.query);
+  before = {...before, why};
+  render();
+}
+function heldLook() {
+  if (!before || before.why) return;
+  if (S('openmower_held') !== before.said) heldSays(S('openmower_held').split(' ')[0]);
+  else if (Date.now() - before.at > 40000) heldSays('params');
+}
+const HELD = {
+  paused: 'OpenMower is in automatic mode and paused, or may be waiting because of rain. The restart will end that, and the mower can then start moving on its own.',
+  automatic: 'mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After the restart, the mower can start moving on its own.',
+  params: "Couldn't check whether OpenMower is paused. The restart will end any pause, and the mower can then start moving on its own.",
+};
+const asking = (where) => !!before && !!before.why && whereOf(before.query) === where;
+function heldHere(where) {
+  if (!before || whereOf(before.query) !== where) return null;
+  if (!before.why) return dim(tr('Checking whether OpenMower is paused…'));
+  const {query, why} = before;
+  const drop = () => {
+    before = null;
+    render();
+  };
+  return [h('p', {class: 'warn'}, tr(HELD[why] || HELD.params)),
+    h('div', {class: 'act'},
+      h('button', {class: 'control danger', 'data-key': 'held:yes', disabled: busy(), onclick: () => send(query)},
+        tr(query.startsWith('nokeep') ? 'Delete and update anyway' : 'Restart anyway')),
+      h('button', {class: 'control', 'data-key': 'held:no', onclick: drop}, tr('Cancel')))];
+}
+function ask(query) {
+  if (restartsOm(query)) lookHeld(query);
+  else send(query);
+}
+function send(query) {
+  before = null;
   asked = true;
   askedFor = query;
   askedAt = Date.now();
@@ -716,7 +785,7 @@ function ask(query, body) {
   failed = null;
   render();
   // (what it says then, at once: it takes a request within a second or two)
-  post(query, body).then(() => setTimeout(load, 1500), (e) => {
+  post(query).then(() => setTimeout(load, 1500), (e) => {
     asked = false;
     failed = notTaken(e, 'The updater did not answer.');
     failedFor = whereOf(query);
@@ -991,7 +1060,10 @@ function result(p) {
       if (rest[0] === 'not_docked') return warn(tr("not done: the mower wasn't ready in the dock. Tap again when it's there."));
       // (OpenMower, in the 30 minutes before MowBite's schedule may start the mower)
       if (rest[0] === 'schedule') return ok(tr('not done: the schedule starts the mower {when}, OpenMower is left alone until then', {when: when(rest[1])}));
-      // (OpenMower not by itself while a restart would end its pause, or might)
+      // (OpenMower not by itself while a restart would end its pause, or might. asked: tapped, and only since then)
+      if (rest[1] === 'asked') return warn(tr(rest[0] === 'params'
+        ? "not restarted: right before the restart, couldn't check whether OpenMower is paused. Tap again if you want to restart anyway."
+        : 'not restarted: since you tapped, OpenMower was paused or its mode was changed. After a restart, the mower could have started moving on its own. Tap again if you want to restart anyway.'));
       if (rest[0] === 'paused') return warn(tr('not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'automatic') return warn(tr('not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'params') return warn(tr('not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.'));
@@ -1216,6 +1288,8 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 const dim = (text) => h('p', {class: 'dim'}, text);
+// a yellow box, a paragraph each
+const warnBox = (...said) => h('div', {class: 'warn'}, said.filter(Boolean).map((t) => h('p', null, t)));
 // to the clipboard, also on plain http where the browser has no clipboard api
 function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) return void navigator.clipboard.writeText(text).catch(() => {});
@@ -1377,7 +1451,7 @@ function actButton(p) {
     : {yes: 'Update', switch: 'Switch', local: 'Replace with the official version', unknown: 'Update', '': 'Update', failed: again}[a];
   if (!label) return null;
   return h('div', {class: 'act'},
-    h('button', {class: 'control' + (a === 'yes' || a === 'switch' ? ' primary' : ''), 'data-key': 'now:' + p.id, disabled: busy(),
+    h('button', {class: 'control' + (a === 'yes' || a === 'switch' ? ' primary' : ''), 'data-key': 'now:' + p.id, disabled: busy() || !!before,
       onclick: () => ask(p.id === 'updater' ? 'self' : 'now=' + p.id)}, tr(label)));
 }
 // the version line of OpenMower's new version when it's another one, and openmower_both: "<the new firmware> <the one put
@@ -1457,7 +1531,7 @@ function nokeepOffer(p) {
     names.length > 0 && dim(tr("What's built on OpenMower ({names}) is deleted with it and built again afterwards. If building fails, the mower can only mow again once it's built.", {names: names.join(', ')})),
     commas(c).length > 0 && dim(tr('Deleted and downloaded or built again: {tags}.', {tags: commas(c).join(', ')})),
     commas(d).length > 0 && dim(tr('Deleted for good: {tags}.', {tags: commas(d).join(', ')})),
-    h('div', {class: 'act'}, twoTaps('nokeep:' + p.id, tr('Delete the old version and update'), tr('Really delete it first?'), () => ask('nokeep=' + p.id))),
+    !asking(p.id) && h('div', {class: 'act'}, twoTaps('nokeep:' + p.id, tr('Delete the old version and update'), tr('Really delete it first?'), () => ask('nokeep=' + p.id))),
   ];
 }
 // OpenMower missing after its update without a copy: when it tries again, and both ways by hand (openmower_missing
@@ -1485,6 +1559,8 @@ function missing() {
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');
 // a part left alone next to MowBite OS: OpenMower, what was stopped or deleted with it
+// a new version for it that an update of all does
+const hasNews = (p) => ['yes', 'switch'].includes(avail(p.id)) && !osParked(p);
 const osParked = (p) => osBusy() && (p.kind === 'openmower' || S('os_ran').split(' ').some((x) => x.startsWith(p.container + ':')) || !!S('gone_' + p.id));
 // which way it goes while it's asked for or runs: 'os' there, 'openmower' back
 const osTap = () => (askedSince('switch:os') !== null ? askedSince('switch:os') : askedSince('switch:openmower'));
@@ -1537,8 +1613,8 @@ function osRunCard(run) {
     // (switch_os "os back rolled_back|error <why>")
     const [, , kind, why, t] = S('switch_os').split(' ');
     const given = kind === 'rolled_back'
-      ? tr("MowBite OS didn't run as it should: {why}. OpenMower comes back as it was.", {why: trWhy(OS_WHY, why)})
-      : tr('The switch was given up: {why}. OpenMower comes back as it was.',
+      ? tr("MowBite OS didn't run as it should: {why}. OpenMower starts again.", {why: trWhy(OS_WHY, why)})
+      : tr('The switch was given up: {why}. OpenMower starts again.',
         {why: why === 'schedule' ? tr('the schedule starts the mower {when}', {when: when(t)})
           : why === 'battery' ? tr('the battery was under {min} %', {min: t}) : trWhy(OS_GIVEN_UP, why)});
     return h('div', {class: 'card run', 'data-update': 'os'},
@@ -1554,7 +1630,7 @@ function osRunCard(run) {
   return h('div', {class: 'card run', 'data-update': 'os'},
     h('h3', null, tr(go === 'os' ? 'Switching to MowBite OS' : 'Back to OpenMower')),
     stepList(steps, at, {...prog, label: doing(prog.step)}, doing, did),
-    dim(tr(go === 'os' ? "If MowBite OS doesn't run as it should, OpenMower comes back as it was." : 'The mower can mow again once OpenMower runs.')),
+    dim(tr(go === 'os' ? "If MowBite OS doesn't run as it should, OpenMower starts again." : 'The mower can mow again once OpenMower runs.')),
     failedHere('os'));
 }
 // a reason's text from its map, else the reason as it came
@@ -1708,8 +1784,10 @@ function osPart() {
       go('switch:openmower', 'Back to OpenMower', 'Really go back?', 'switch=openmower'),
       ...(S('os') === 'error silent' ? osSilent(go) : osEmergency(go))];
   } else if (offer === 'yes') {
-    body = [dim(tr("MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower comes back as it was.")),
+    body = [dim(tr("MowBite OS can take OpenMower's place on this mower. OpenMower's data is kept and OpenMower stopped, then MowBite OS is started and checked. If it doesn't run as it should, OpenMower starts again.")),
       dim(tr(c === 'kept' ? "MowBite OS starts with its own map and settings from the last time it ran, not with OpenMower's current ones." : "MowBite OS takes over OpenMower's map and mower_params.yaml.")),
+      warnBox(c === 'kept' && tr('That includes its own schedule from back then. If a start is scheduled, the mower can start moving on its own.'),
+        tr('If OpenMower has to start again, any pause or wait after rain ends. In automatic mode, the mower can then start moving on its own.')),
       b === 'drop' && h('p', {class: 'warn'}, tr("There isn't room for both: OpenMower's version is deleted first and downloaded again on the way back (that needs the internet).")),
       b === 'drop' && S('os_deletes') && dim(tr('Deleted with it: {list}', {list: S('os_deletes').split(' ').join(', ')})),
       dim(Number(a) > 0 ? tr('Download: {size}. Only with the mower ready in the dock.', {size: mib(a)}) : tr('Only with the mower ready in the dock.')),
@@ -1796,7 +1874,8 @@ function partCard(p) {
     p.kind === 'local' && dim(tr('Built from a local copy, it is left as it is.')),
     p.gate === 'none' && dim(tr('Updates also with the mower out of the dock.')),
     parked && p.kind !== 'openmower' && S(id) !== 'error os' && dim(tr('Stopped with OpenMower, it starts again once OpenMower is back.')),
-    actButton(p),
+    heldHere(id),
+    !asking(id) && actButton(p),
     backOut && back,
     !fixed && h('label', {class: 'check'},
       h('input', {type: 'checkbox', 'data-key': 'auto:' + id, checked: auto, onchange: (e) => setConf({[id + '_auto']: e.target.checked ? 1 : 0})}),
@@ -1957,7 +2036,7 @@ function countCard() {
 let said = null;
 let saying = {text: '', bad: false};
 function overview() {
-  const news = ALL().filter((p) => ['yes', 'switch'].includes(avail(p.id)) && !osParked(p));
+  const news = ALL().filter(hasNews);
   const switching = osTap() !== null;
   const osBad = osTrouble();
   const checked = /^\d+$/.test(S('checked')) ? Number(S('checked')) : null;
@@ -2048,9 +2127,10 @@ function overview() {
     failed && failedFor !== 'overview' && h('p', {class: 'warn'}, failed),
     mowerLine(),
     dim(on.length ? tr('Automatically: {when} ({names})', {when: nightText(), names: on.map(nameOf).join(', ')}) : tr('Automatically: off')),
+    heldHere('overview'),
     h('div', {class: 'act'},
-      news.length > 0 && tone !== 'run' &&
-        h('button', {class: 'control primary', 'data-key': 'all', disabled: busy(), onclick: () => ask('now')}, tr('Update all ({n})', {n: news.length})),
+      news.length > 0 && tone !== 'run' && !asking('overview') &&
+        h('button', {class: 'control primary', 'data-key': 'all', disabled: busy() || !!before, onclick: () => ask('now')}, tr('Update all ({n})', {n: news.length})),
       h('button', {class: 'control' + (check ? ' primary' : ''), 'data-key': 'check', disabled: busy() || look !== null, onclick: () => ask('check')},
         tr(look !== null ? 'Checking…' : 'Check for updates'))),
   );
@@ -2240,6 +2320,7 @@ function containerFold() {
     }),
     looked !== null && dim(tr('Looking at the containers…')),
     failedHere('containers'),
+    heldHere('containers'),
     h('div', {class: 'row'},
       h('button', {class: 'control', 'data-key': 'containers', disabled: busy(), onclick: () => ask('containers')}, tr(items.length ? 'Look again' : 'Look at the containers')),
       h('span')),
