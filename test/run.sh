@@ -324,7 +324,7 @@ move updater latest a
 REL=$(curl -sI -m 15 https://github.com/mkaaaaaay/mowbite/releases/latest | tr -d '\r' |
   sed -n 's|^[Ll]ocation: .*/releases/tag/v\{0,1\}\([^[:space:]?]*\).*|\1|p' | tail -n1)
 for v in v1 v2 v3 v4 v5 dl a3old a3new a3n1 a3n2; do img app "$v" run || bad "app:$v doesn't build"; done
-for v in o1 o2 o3 o4 o6 o7 o8 o9 n1 n2; do img om "$v" run || bad "om:$v doesn't build"; done
+for v in o1 o2 o3 o4 o6 o7 o8 o9 p1 n1 n2; do img om "$v" run || bad "om:$v doesn't build"; done
 img app broken crash && img om n3 ends && img om ox nostart && img om o5 bare && img mowbite m1 mowbite 9.0.0-beta.1 || bad "a test image doesn't build"
 img mowbite m2 mowbite 9.0.0-beta.2 && img mowbite m3 raise && img mowbite m4 touch || bad "a test image of MowBite doesn't build"
 # (made a second later than all before them: the first of another version line)
@@ -1222,6 +1222,59 @@ O2=$(newest_of openmower)
 [ "$(in_kept "cat '$O2/why' && tar -xOf '$O2/1.tar' map.json" | tr '\n' ' ')" = 'put {"areas":["changed"]} ' ] && ok "the map it had kept first" ||
   bad "kept before: $O2"
 [ "$(kept_of openmower | wc -l)" -eq 2 ] && ok "the newest two copies" || bad "copies: $(kept_of openmower | tr '\n' ' ')"
+
+say "OpenMower, the power gone while it's stopped"
+# (docker leaves off what it was told to stop, also with restart: unless-stopped: the updater and OpenMower killed. the
+# broker as in OpenMower's legacy image, there only while OpenMower runs)
+power_off() {
+  docker kill "$P-updater" > /dev/null
+  docker kill "$P-om" > /dev/null 2>&1
+  docker stop -t 0 "$P-broker" > /dev/null
+}
+power_on() {
+  (until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 120 && sleep 2 && docker start "$P-broker" > /dev/null) &
+  docker start "$P-updater" > /dev/null
+}
+half="docker ps -a --filter status=created --format '{{.Names}}' | grep -q '^[0-9a-f]\{12\}_$P-om\$'"
+pl_ran=$(docker inspect -f '{{.Image}}' "$P-planner")
+post conf 'openmower edge' > /dev/null
+move om edge p1
+# (asked for after hearing that a restart ends nothing, paused before it: not done)
+om_ran=$(docker inspect -f '{{.Image}}' "$P-om")
+post held > /dev/null
+until_true "s.get('openmower_held', '').startswith('none ')" 60 || bad "held: $(val "s.get('openmower_held')")"
+om_params 2 true
+post now=openmower > /dev/null
+until_true "s.get('openmower') == 'error paused asked' and s.get('result') != 'running'" 300 && runs_on "$P-om" "$om_ran" &&
+  ok "paused since its page asked: left as it is" || bad "paused since: $(val "s.get('openmower')")"
+post held > /dev/null
+until_true "s.get('openmower_held', '').startswith('paused ')" 60 && ok "its pause said before the next one" || bad "held: $(val "s.get('openmower_held')")"
+om_params 0 false
+post now=openmower > /dev/null
+until_sh "$half" 420 || bad "never made anew: $(val "s.get('openmower')")"
+power_off
+eval "$half" && [ "$(docker inspect -f '{{.State.Status}}' "$P-om")" = exited ] && ok "during its update: the new container never started, the one before off" ||
+  bad "not halfway: $(docker ps -a --format '{{.Names}} {{.State}}' | grep "$P-om" | tr '\n' ' ')"
+power_on
+until_true "s.get('openmower', '').startswith('updated') and s.get('result') != 'running'" 300 && runs_on "$P-om" "$REG/$P-om:p1" && ! eval "$half" &&
+  ok "the updater starts it again, on the new version" || bad "after the power: $(val "s.get('openmower')"), $(docker ps -a --format '{{.Names}} {{.State}}' | grep "$P-om" | tr '\n' ' ')"
+until_true "s.get('planner_base_id') == '$(id_of "$REG/$P-om:p1")' and s.get('planner', '').startswith('updated')" 300
+pl=$(id_of "$P-planner:edge")
+[ "$(docker inspect -f '{{.State.Status}} {{.Image}}' "$P-planner")" = "running $pl" ] && [ "$pl" != "$pl_ran" ] && ok "the planner on its new build too" ||
+  bad "the planner: $(docker inspect -f '{{.State.Status}} {{.Image}}' "$P-planner"), built $pl, before $pl_ran"
+until_true "not s.get('looking') and s.get('mower') == '1'" 180 || bad "it doesn't get on: $(val "s.get('mower')")"
+post containers > /dev/null
+until_sh "docker exec '$P-updater' grep -qs '^$P-om ' '$STATE/containers'" 60
+post "restart=$P-om" > /dev/null
+until_sh "docker exec '$P-updater' grep -q '^stopping .*$P-om' '$STATE/status'" 60 || bad "its restart isn't noted: $(val "s.get('restarted')")"
+power_off
+# (docker itself still runs here and finishes the restart: stopped again, as it's left without power)
+until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 60
+docker stop -t 0 "$P-om" > /dev/null
+[ "$(docker inspect -f '{{.State.Status}}' "$P-om")" = exited ] || bad "it isn't off: $(docker inspect -f '{{.State.Status}}' "$P-om")"
+power_on
+until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 120 && until_true "'stopping' not in s and s.get('mower') == '1'" 120 && ok "during a restart from its page: started again too" ||
+  bad "after a restart: $(docker inspect -f '{{.State.Status}}' "$P-om"), $(val "s.get('stopping')")"
 
 say "OpenMower without a copy, the planner built again on it"
 # (no room for two versions: what it needs said far more than there is, the room then as it is. the updater stopped

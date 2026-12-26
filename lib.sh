@@ -88,7 +88,7 @@ status() {
     status_set "$key" "$@"
   fi || return 1
   # (the notes a stop halfway goes on from: on the disk before the step they're for)
-  case $key in pending_* | changed_* | gone_* | *_failed | nokeep_openmower | nokeep_fw | openmower_fw_put | switch_os | os_drop | openmower_missing) sync "$STATUS" "${STATUS%/*}" ;; esac
+  case $key in pending_* | changed_* | stopping | removing | gone_* | *_failed | nokeep_openmower | nokeep_fw | openmower_fw_put | switch_os | os_drop | openmower_missing) sync "$STATUS" "${STATUS%/*}" ;; esac
 }
 status_set() {
   local key="$1" tmp
@@ -212,8 +212,9 @@ digests_in() { digests "$1" | tr ' ' '\n' | awk -F@ -v r="$2" '$1 == r {printf "
 #   build      a container built from a github context: built again when that moved or its base image changed
 part_line() { get parts | tr ' ' '\n' | grep "^$1:"; }
 box() { part_line "$1" | cut -d: -f2; }
-# the build part that runs as container $1
-build_of() { get parts | tr ' ' '\n' | awk -F: -v c="$1" '$2 == c && $3 == "build" {print $1; exit}'; }
+# the part that runs as container $1, of kind $2 (none: any). the build part that does
+part_of() { get parts | tr ' ' '\n' | awk -F: -v c="$1" -v k="${2:-}" '$2 == c && (k == "" || $3 == k) {print $1; exit}'; }
+build_of() { part_of "$1" build; }
 kind() { part_line "$1" | cut -d: -f3; }
 part_ids() { get parts | tr ' ' '\n' | cut -d: -f1 | grep .; }
 

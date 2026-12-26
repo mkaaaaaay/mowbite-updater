@@ -162,10 +162,12 @@ images)
   awk -v o="$2" 'o ~ /^-a/ || $1 != "<none>" {print o ~ /q/ ? $NF : $0}' "$F/rows/$(echo "$f" | tr / _)" 2> /dev/null
   ;;
 ps)
-  # (by a compose service: those with it in service)
-  s=$(printf '%s\n' "$@" | sed -n 's/^label=com.docker.compose.service=//p')
-  for n in $(ls $F/c); do [ -z "$s" ] || [ "$(cat "$F/c/$n/service" 2> /dev/null)" = "$s" ] && echo "$n"; done
+  # (by their state)
+  s=$(printf '%s\n' "$@" | sed -n 's/^status=//p')
+  for n in $(ls $F/c); do [ -z "$s" ] || [ "$(cat "$F/c/$n/status")" = "$s" ] && echo "$n"; done
   ;;
+start | restart) [ -d "$F/c/$2" ] && echo running > "$F/c/$2/status" ; exit ;;
+rm) rm -r "$F/c/${2:?}" ; exit ;;
 rename) mv "$F/c/$2" "$F/c/$3" ;;
 exec)
   # (the files of OpenMower's params in sounds, after its sound settings asked for: none with legacy)
@@ -254,6 +256,7 @@ undo_change() { :; }
 backs() { :; }
 asked() { :; }
 called() { grep -q -- "$1" /fake/calls; }
+first() { grep -n -- "$1" /fake/calls | head -n1 | cut -d: -f1; }
 # a fresh start for a case: MowBite with its /data, OpenMower with its map and mower_params.yaml, nothing kept
 fresh() {
   rm -rf /st/* /st/.[!.]* /vol/* /fake/calls /fake/fail_* /fake/hold_fail /fake/restart_fail /fake/soon /fake/rows/*
@@ -968,11 +971,10 @@ rm /fake/hang
 [ $rc != 0 ] && [ $((t1 - t0)) -lt 5 ] || bad "a docker that hangs: $rc after $((t1 - t0)) s"
 fresh
 (
-  compose() { mv /fake/c/mb /fake/c/1a2b_mb && echo svc > /fake/c/1a2b_mb/service; return 1; }
+  compose() { mv /fake/c/mb /fake/c/0123456789ab_mb && echo created > /fake/c/0123456789ab_mb/status; return 1; }
   start_part mowbite
 ) && bad "started though compose failed"
-[ -d /fake/c/mb ] && [ ! -e /fake/c/1a2b_mb ] && grep -q "found as 1a2b_mb" /st/log || bad "an up cut short: $(ls /fake/c)"
-rm -f /fake/c/mb/service
+[ -d /fake/c/mb ] && [ ! -e /fake/c/0123456789ab_mb ] && grep -q "found as 0123456789ab_mb" /st/log && [ -z "$(get stopping)" ] || bad "an up cut short: $(ls /fake/c)"
 
 # --- back to the version before by hand: the one it leaves noted before the restart, the note as it was when it fails ---
 # (a restart that says what was noted when it came)
@@ -1059,6 +1061,165 @@ recover
 status data_put mowbite /st/data/mowbite-1 -
 recover
 [ "$(get mowbite)" = "error data_put" ] && [ -z "$(get data_put)" ] || bad "its copy gone, but put back: $(get mowbite)"
+
+# --- stopped while it restarted a container: docker leaves that one off ---
+# (with the updater's own hold and restart. the broker in OpenMower's container as in its legacy image, or on its own)
+HOLD_WAIT=0
+legacy() {
+  eval "$(sed -n '/^hold() {/,/^}/p; /^rehold() {/,/^}/p; /^unhold() {/,/^}/p; /^can_hold() {/,/^}/p' /r/updater.sh)"
+  eval "$(grep '^restart() {' /r/updater.sh)"
+  mower() { running om && cat /fake/mower; }
+  om_brokers() { own_broker; running om || return 2; }
+  hold_pub() { running om && echo "held" >> /fake/calls; }
+  on_broker() { running om; }
+  seen() { echo "seen $1 $2" >> /fake/calls; running om && [ "$(image_of om)" = "$2" ]; }
+  compose() {
+    echo "compose $*" >> /fake/calls
+    # (as it does: the one before goes, an up that finds the new one starts it)
+    box_at om "$(id_of "$(cat /fake/omref)")" "$(cat /fake/omref)"
+  }
+}
+# OpenMower's update cut short: the new container made and the one before stopped (both), that one gone (named), the new
+# one under its name but not started (made). with its note, or as a version before it left it (old)
+cut_fresh() {
+  fresh
+  rm -rf /fake/c/0123456789ab_om
+  printf 'r/om:edge sha256:new r/om@sha256:dnew\nr/om:rb-1 sha256:om r/om@sha256:dom\n' > /fake/refs
+  printf 'sha256:om l1\nsha256:new l2\n' > /fake/layers
+  echo r/om:edge > /fake/omref
+  status pending_openmower r/om:rb-1 r/om:edge sha256:new sha256:new
+  echo exited > /fake/c/om/status
+  case $1 in
+  both) box_at 0123456789ab_om sha256:new r/om:edge && echo created > /fake/c/0123456789ab_om/status ;;
+  named) rm -r /fake/c/om && box_at 0123456789ab_om sha256:new r/om:edge && echo created > /fake/c/0123456789ab_om/status ;;
+  made) box_at om sha256:new r/om:edge && echo created > /fake/c/om/status ;;
+  esac
+  case $2 in old) status result interrupted ;; *) status result running && status stopping om ;; esac
+  : > /fake/calls
+}
+for how in both named made; do
+  for note in noted old; do
+    cut_fresh $how $note
+    (legacy && left_names && recover)
+    [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(cat /fake/c/om/image)" = sha256:new ] && [ "$(cat /fake/c/om/status)" = running ] &&
+      [ "$(grep -c '^compose .* up -d' /fake/calls)" = 1 ] && [ ! -e /fake/c/0123456789ab_om ] && ! grep -q '^stopping\|^pending_' /st/status ||
+      bad "OpenMower's update cut short ($how, $note): $(get openmower), $(cat /fake/c/om/status 2>&1), $(echo /fake/c/*), $(grep '^stopping\|^pending_' /st/status)"
+    # (the schedule held once its broker is back, before it's looked at)
+    [ "$(first '^held')" -lt "$(first '^seen')" ] || bad "cut short ($how, $note): not held: $(tr '\n' '|' < /fake/calls)"
+  done
+done
+# (the new one ends at once and its broker with it: the one before again)
+cut_fresh made noted
+(
+  legacy
+  seen() { [ "$(image_of om)" = "$2" ] && [ "$2" != sha256:new ] && return 0; echo exited > /fake/c/om/status; return 1; }
+  left_names && recover
+)
+[ "$(get openmower)" = rolled_back ] && [ "$(cat /fake/c/om/image)" = sha256:om ] && [ "$(cat /fake/c/om/status)" = running ] && ! grep -q '^stopping\|^pending_' /st/status ||
+  bad "cut short, the new one doesn't run: $(get openmower), $(cat /fake/c/om/image /fake/c/om/status | tr '\n' ' ')"
+# (asked for or at night too, not only at its start. not while it runs and the mower is out)
+cut_fresh made old
+(legacy && find_parts() { :; } && tidy() { :; } && check_all() { :; } && run night mowbite)
+[ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(cat /fake/c/om/status)" = running ] || bad "cut short, a run later: $(get openmower), $(cat /fake/c/om/status)"
+cut_fresh made old
+box_at om sha256:new r/om:edge
+echo "0 MOWING" > /fake/mower
+(legacy && find_parts() { :; } && tidy() { :; } && check_all() { :; } && run night mowbite)
+[ -n "$(get pending_openmower)" ] && ! called '^compose' && ! called '^held' || bad "seen to while it mows: $(tr '\n' '|' < /fake/calls)"
+# (next to MowBite OS never)
+cut_fresh made noted
+(legacy && os_host() { return 0; } && left_names && recover)
+[ "$(cat /fake/c/om/status)" = created ] && ! called '^compose\|^start' || bad "cut short: started next to MowBite OS"
+# a restart without an update cut short (its page's button, a calibration, sound settings, back to the version before, a
+# part's data): started again as it is, the ones stopped by hand stay so
+cut_short() { (legacy && docker() { case $1 in restart) echo exited > "/fake/c/$2/status" && exit 9 ;; *) command docker "$@" ;; esac; } && compose() { echo exited > /fake/c/om/status && exit 9; } && "$@"); }
+for w in "restart_box om" "restart_box mb" "change calib back" "change sound back" back_openmower back_image; do
+  fresh
+  box_at off sha256:x r/x:1
+  echo exited > /fake/c/off/status
+  printf 'om\nmb\n' > /st/containers
+  status openmower_prev r/om@sha256:p
+  c=om
+  case $w in *mb) c=mb ;; esac
+  (
+    calib_run() { echo "back x"; }
+    keep_back() { echo rb-1; }
+    in_registry() { return 0; }
+    om_fw_differs() { return 1; }
+    layers() { :; }
+    need_mb() { echo 1; }
+    free_mb() { echo 9999; }
+    with_progress() { :; }
+    newest_back() { echo rb-1; }
+    leave_out() { :; }
+    # shellcheck disable=SC2086
+    case $w in back_image) box() { echo om; } && cut_short back_image mowbite ;; *) cut_short $w ;; esac
+  )
+  [ "$(cat /fake/c/$c/status)" = exited ] && [ "$(get stopping)" = $c ] || bad "$w: not noted when it was cut short: $(cat /fake/c/$c/status), $(get stopping)"
+  : > /fake/calls
+  (legacy && left_names && recover)
+  [ "$(cat /fake/c/$c/status)" = running ] && [ -z "$(get stopping)" ] && [ "$(cat /fake/c/off/status)" = exited ] || bad "$w cut short: $c $(cat /fake/c/$c/status), noted $(get stopping)"
+done
+# (done as it should: nothing noted any more. on the way to MowBite OS it's left to that)
+fresh
+printf 'om\nmb\n' > /st/containers
+(legacy && look_boxes() { :; } && restart_box mb && restart_box om)
+[ "$(get restarted | cut -d' ' -f1,2)" = "om done" ] && [ -z "$(get stopping)" ] || bad "restarted: $(get restarted), noted $(get stopping)"
+status stopping om
+status switch_os os
+echo exited > /fake/c/om/status
+(legacy && left_names && recover)
+[ "$(cat /fake/c/om/status)" = exited ] && [ -z "$(get stopping)" ] || bad "on the way to MowBite OS: started all the same"
+rm -rf /fake/c/off /fake/omref /st/containers
+
+# --- what a restart of OpenMower by hand would end, looked at when asked ---
+for w in "0 false 0|none" "2 true 0|paused" "2 false 2|paused" "2 false 0|none" "x|params"; do
+  fresh
+  # shellcheck disable=SC2086
+  if [ "${w%|*}" = x ]; then rm /fake/om_logic; else om_set ${w%|*}; fi
+  held_look
+  [ "$(get openmower_held | cut -d' ' -f1)" = "${w#*|}" ] || bad "held (${w%|*}): $(get openmower_held)"
+done
+[ "$(get openmower_held)" = "params $(cat /fake/now)" ] || bad "held: without when: $(get openmower_held)"
+echo exited > /fake/c/om/status
+held_look
+[ "$(get openmower_held | cut -d' ' -f1)" = none ] || bad "held: OpenMower stopped: $(get openmower_held)"
+# (back to the version before, asked for after that: not when it's paused meanwhile. without having asked, or told so, it goes on)
+for w in "none|0|error paused asked" "none|1900|back" "paused|0|back" "|0|back"; do
+  fresh
+  status openmower_prev r/om@sha256:p
+  om_set 2 true 0
+  [ -z "${w%%|*}" ] || status openmower_held "${w%%|*}" $(($(cat /fake/now) - $(echo "$w" | cut -d'|' -f2)))
+  om_back
+  case $(get openmower) in "${w##*|}"*) ;; *) bad "back, held (${w%|*}): $(get openmower)" ;; esac
+done
+
+# --- the mower leaves the dock while the last looks before a restart are taken ---
+fresh
+(om_held() { echo "0 MOWING" > /fake/mower; } && change calib "ll/services/diff_drive/ticks_per_m 1200" later)
+[ "$(get calib | cut -d' ' -f1)" = waiting ] && ! called '^restart\|^run' || bad "a calibration as the mower leaves: $(get calib), $(tr '\n' '|' < /fake/calls)"
+# (an app's update: while its data is copied)
+fresh
+(
+  MANUAL=1
+  ref_of() { echo r/mowbite:beta; }
+  image_target() { echo r/mowbite:beta; }
+  remote_digest() { echo sha256:dnew; }
+  known_as() { echo r/mowbite@sha256:dold; }
+  digests_in() { echo sha256:dnew; }
+  layers() { :; }
+  need_mb() { echo 1; }
+  free_mb() { echo 99999; }
+  keep_back() { echo r/mowbite:rb; }
+  undo_back() { echo "undo $*" >> /fake/calls; }
+  id_of() { echo sha256:new; }
+  with_progress() { :; }
+  keep_data() { echo "0 MOWING" > /fake/mower; }
+  update_image mowbite
+  echo $? > /fake/said
+)
+[ "$(cat /fake/said)" = 2 ] && ! called '^restart' && called '^undo r/mowbite:rb r/mowbite:beta' && [ -z "$(get pending_mowbite)" ] || bad "an update as the mower leaves: $(cat /fake/said), $(tr '\n' '|' < /fake/calls)"
+rm -f /fake/said
 
 # --- what a pull by its digest leaves ---
 fresh
@@ -1161,7 +1322,7 @@ r/om:mine sha256:loc -
 r/mowbite:latest sha256:mb r/mowbite@sha256:dmb'
 nk_fresh() {
   fresh
-  rm -rf /fake/sizes /fake/c/pl /fake/c/x /fake/builds /fake/pull_fail /fake/back_fail /fake/build_fail /fake/nostart* /fake/reg_gone /fake/reg_down /fake/gh_down /fake/no_ids /fake/rm_fail_* /fake/page /fake/no_list /fake/external
+  rm -rf /fake/sizes /fake/c/pl /fake/c/x /fake/builds /fake/pull_fail /fake/back_fail /fake/build_fail /fake/nostart* /fake/reg_gone /fake/reg_down /fake/gh_down /fake/no_ids /fake/rm_fail_* /fake/rm_cut_* /fake/page /fake/no_list /fake/external
   printf '%s\n' "$NK_REFS" > /fake/refs
   printf 'sha256:om l1 l2 l3\nsha256:pl l1 l2 l3 p1\nsha256:pl0 l1 l2 p0\nsha256:loc l1 l9\nsha256:mb m1\n' > /fake/layers
   box_at pl sha256:pl r/pl:edge
@@ -1175,7 +1336,7 @@ nk_fresh() {
   status planner_built "$C1"
   status planner_base_id sha256:om
   : > /fake/calls
-  WHY=request MANUAL=1 NOKEEP=
+  WHY=request MANUAL=1 ANYWAY=1 NOKEEP=
   nk_next=
   nk_start=
   gone_next=
@@ -1217,7 +1378,12 @@ compose() {
   shift 2
   echo "compose $c $*" >> /fake/calls
   case " $* " in
-  *" rm "*) [ ! -e "/fake/rm_fail_$c" ] && rm -rf "/fake/c/$c" ;;
+  *" rm "*)
+    # (stopped first. rm_cut_<name>: the power gone right then)
+    echo exited > "/fake/c/$c/status"
+    [ ! -e "/fake/rm_cut_$c" ] || { rm "/fake/rm_cut_$c" && exit 9; }
+    [ ! -e "/fake/rm_fail_$c" ] && rm -rf "/fake/c/$c"
+    ;;
   *" pull "*) pull_image "$(named_of "$c")" ;;
   *" build "*)
     # (with an id in it only on that version of OpenMower)
@@ -1255,7 +1421,6 @@ seen() {
 mower() { if [ -e /fake/external ] && [ -d /fake/c/om ] && ! running pl; then echo "0 unknown"; else cat /fake/mower; fi; }
 id() { cat "/fake/c/$1/image" 2> /dev/null; }
 nokeep() { NOKEEP=1 WHY=nokeep update_openmower; }
-first() { grep -n -- "$1" /fake/calls | head -n1 | cut -d: -f1; }
 
 # (restarts and the .env put back as the updater does them, the planner started by OpenMower's start)
 real() {
@@ -1324,17 +1489,33 @@ for w in "2 true 0:paused" "2 false 2:paused" "-:params" "2 - 0:params" "2 True 
   nk_fresh
   # shellcheck disable=SC2086
   if [ "${w%:*}" = - ]; then rm /fake/om_logic; else om_set ${w%:*}; fi
-  WHY=night MANUAL='' update_openmower
+  WHY=night MANUAL='' ANYWAY='' update_openmower
   rc=$?
   # (not again that night: done with it)
   [ "$(get openmower)" = "error ${w#*:}" ] && [ $rc -eq 1 ] && ! called "^compose" && [ "$(id om)" = sha256:om ] ||
     bad "on automatic (${w%:*}): $(get openmower), $rc"
 done
+# (asked for after hearing that nothing is ended: paused since then it isn't done either, right before the restart. told
+# that it is, or not asked at all, it goes on)
+for w in "none|0|error paused asked" "none|1900|updated" "paused|0|updated" "params|0|updated" "|0|updated"; do
+  nk_fresh
+  echo 99999 > /fake/free
+  [ -z "${w%%|*}" ] || status openmower_held "${w%%|*}" $(($(cat /fake/now) - $(echo "$w" | cut -d'|' -f2)))
+  om_set 2 true 0
+  (find_parts() { :; } && tidy() { :; } && check_all() { :; } && run request openmower)
+  case $(get openmower) in "${w##*|}"*) ;; *) bad "asked for, held (${w%|*}): $(get openmower)" ;; esac
+  case $w in none\|0*) [ "$(id om)" = sha256:om ] && ! called '^restart openmower' && ! grep -q ':rb-\|^pending_' /fake/refs /st/status || bad "asked for, paused since: not as it was: $(id om)" ;; esac
+done
+nk_fresh
+status openmower_held none "$(cat /fake/now)"
+om_set 2 true 0
+(find_parts() { :; } && tidy() { :; } && check_all() { :; } && run nokeep openmower)
+[ "$(get openmower)" = "error paused asked" ] && [ "$(id om)" = sha256:om ] && ! grep -q '^nokeep_o\|^gone_' /st/status || bad "nokeep: asked for, paused since: $(get openmower), $(id om), $(grep '^nokeep_o\|^gone_' /st/status)"
 for w in "2 false 1" "1 true 2" "0 true 2"; do
   nk_fresh
   # shellcheck disable=SC2086
   om_set $w
-  WHY=night MANUAL='' update_openmower
+  WHY=night MANUAL='' ANYWAY='' update_openmower
   [ "$(get openmower | cut -d' ' -f1)" = nospace ] || bad "not paused on automatic ($w), but: $(get openmower)"
 done
 nk_fresh
@@ -1346,7 +1527,7 @@ nk_fresh
 echo 99999 > /fake/free
 (
   keep_data() { om_set 2 true 0; }
-  WHY=night MANUAL='' update_openmower
+  WHY=night MANUAL='' ANYWAY='' update_openmower
   rc=$?
   [ "$(get openmower)" = "error paused" ] && [ $rc -eq 1 ] && called "^compose" && [ "$(id om)" = sha256:om ] && running om &&
     called "^unhold" || bad "paused during the download: $(get openmower), $(id om), $rc"
@@ -1366,7 +1547,7 @@ echo 99999 > /fake/free
     nk_fresh
     file=${w%:*} file=${file#* }
     om_set "${w%% *}" false 0
-    WHY=night MANUAL='' update_openmower
+    WHY=night MANUAL='' ANYWAY='' update_openmower
     if [ -n "${w#*:}" ]; then [ "$(get openmower)" = "error automatic" ] && ! called "^compose"; else [ "$(get openmower | cut -d' ' -f1)" = nospace ]; fi ||
       bad "it runs on ${w%:*} in its file: $(get openmower)"
   done
@@ -1375,7 +1556,7 @@ echo 99999 > /fake/free
 nk_fresh
 echo 99999 > /fake/free
 om_set 2 false 1
-WHY=night MANUAL='' update_openmower
+WHY=night MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] || bad "on automatic without a pause: $(get openmower)"
 # and not: each reason
 nk_fresh
@@ -1459,7 +1640,7 @@ update_build planner
   for left in '' "sha256:dnew sha256:dnew"; do
     on_release
     status openmower_failed ${left:+"$left"}
-    WHY=night MANUAL='' update_openmower
+    WHY=night MANUAL='' ANYWAY='' update_openmower
     [ "$(get openmower)" = current ] && [ "$(get openmower_available)" = "no r/om:edge" ] && ! called '^compose' && [ "$(om_version)" = 1.6.0 ] ||
       bad "edge older than the release that runs (left out: ${left:-no}), but: $(get openmower), $(get openmower_available)"
     outcome openmower skipped_failed
@@ -1679,18 +1860,18 @@ nk_stopped
 find_parts
 [ "$(get nokeep_openmower | cut -d' ' -f1)" = rm ] && [ -n "$(get gone_openmower)" ] && [ -n "$(get gone_planner)" ] && [ "$(get openmower)" = replacing ] ||
   bad "nokeep: stopped while removing: $(get nokeep_openmower), $(get openmower)"
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] && [ "$(id pl)" = sha256:b1 ] && ! grep -q '^sha256:om ' /fake/layers ||
   bad "nokeep: not on after a stop while removing: $(get openmower), $(get planner)"
 nk_stopped
 echo "0 MOWING" > /fake/mower
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = "error not_docked" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called '^rmi' &&
   ! grep -q '^gone_\|^nokeep_' /st/status || bad "nokeep: not put back with the mower out: $(get openmower), planner $(id pl)"
 # (gone on with by itself on automatic and paused: as when it's out)
 nk_stopped
 om_set 2 true 0
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = "error paused" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called '^rmi' &&
   ! grep -q '^gone_\|^nokeep_' /st/status || bad "nokeep: gone on with while paused on automatic: $(get openmower), planner $(id pl)"
 # (asked for: on with it)
@@ -1699,10 +1880,89 @@ om_set 2 true 0
 WHY=request MANUAL=1 update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] || bad "nokeep: asked for while paused, not on: $(get openmower)"
 om_set 0 false 0
+# the power gone between a container's stop and its removal, docker leaves it off then: removed at the next start and on
+# with it. OpenMower with its broker in it or apart
+nk_on() {
+  held=
+  left_names
+  find_parts
+  recover
+  WHY=start MANUAL='' ANYWAY='' update_openmower
+}
+nk_all() { running om && running pl && ! grep -q '^gone_\|^nokeep_o\|^removing\|^stopping\|^pending_' /st/status; }
+for w in om pl "om broker"; do
+  nk_fresh
+  : > "/fake/rm_cut_${w% *}"
+  (nokeep)
+  [ "$(get removing)" = "${w% *}" ] && ! running "${w% *}" || bad "nokeep: no note before $w is removed: $(get removing)"
+  [ "$w" != "om broker" ] || : > /fake/hold_fail
+  nk_on
+  [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] && [ "$(id pl)" = sha256:b1 ] && nk_all ||
+    bad "nokeep: not on after the power went while $w is removed: $(get openmower), $(id om) $(id pl), $(grep '^gone_\|^nokeep_o\|^removing' /st/status)"
+done
+# (its registry not there then: back as it was. the planner OpenMower waits for removed, so it isn't known to be in the dock: too)
+nk_fresh
+: > /fake/rm_cut_om
+(nokeep)
+: > /fake/reg_down
+nk_on
+[ "$(get openmower)" = "error registry" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && nk_all || bad "nokeep: the power gone, no registry: $(get openmower), $(id om) $(id pl)"
+nk_fresh
+: > /fake/external
+: > /fake/rm_cut_pl
+(nokeep)
+nk_on
+[ "$(get openmower)" = "error not_docked" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && nk_all || bad "nokeep: the power gone, the planner waited for: $(get openmower), $(id om) $(id pl)"
+# (one that can't be removed is stopped all the same: started again)
+for c in om pl; do
+  nk_fresh
+  : > /fake/rm_fail_$c
+  nokeep
+  [ "$(get openmower)" = "error remove" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && nk_all || bad "nokeep: $c not removed: $(get openmower), $(cat /fake/c/om/status /fake/c/pl/status | tr '\n' ' ')"
+done
+# (gone while the new one starts: not removed, that has what it needs also without the internet)
+nk_fresh
+(
+  restart() { compose 1 om up -d svc && echo created > /fake/c/om/status && status stopping om && exit 9; }
+  nokeep
+)
+: > /fake/pull_fail
+nk_on
+[ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] && nk_all || bad "nokeep: the power gone as the new one starts: $(get openmower), $(id om)"
+# (gone while a build that doesn't run is removed: its note stays, it's built again)
+nk_fresh
+(
+  seen() { [ "$1" != planner ] || { : > /fake/rm_cut_pl && return 1; }; }
+  nokeep
+)
+[ "$(get removing)" = pl ] && ! nokeep_busy || bad "nokeep: not cut short as a build is removed: $(get removing), $(get nokeep_openmower)"
+status result interrupted
+left_names
+find_parts
+[ ! -e /fake/c/pl ] && [ -n "$(get gone_planner)" ] && [ "$(gone_due)" = "planner " ] || bad "nokeep: the power gone as a build is removed: $(cat /fake/c/pl/status 2>&1), due '$(gone_due)', $(get gone_planner)"
+# a build cut short while it's restarted: started again without a broker to hold the schedule at, also in a later run while
+# OpenMower waits for it
+for w in noted old later; do
+  nk_fresh
+  : > /fake/external
+  : > /fake/hold_fail
+  echo exited > /fake/c/pl/status
+  status pending_planner r/pl:rb-1 r/pl:edge sha256:pl sha256:pl
+  status result interrupted
+  [ $w != noted ] || status stopping pl
+  (
+    held=
+    restart() { start_part "$1" && seen "$1" "$2"; }
+    tidy() { :; }
+    check_all() { :; }
+    if [ $w = later ]; then run night mowbite; else left_names && find_parts && recover; fi
+  )
+  nk_all && [ "$(get planner | cut -d' ' -f1)" = updated ] || bad "a build cut short ($w): $(cat /fake/c/pl/status), $(get planner), $(grep '^pending_\|^stopping' /st/status)"
+done
 # or its way back gone from the registry meanwhile
 nk_stopped
 echo r/om@sha256:dom > /fake/reg_gone
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = "error registry" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called '^rmi' &&
   ! grep -q '^gone_\|^nokeep_' /st/status || bad "nokeep: on after a stop without its way back: $(get openmower), planner $(id pl)"
 # its way back gone once OpenMower is removed and OpenMower not made again: not forgotten, tried again
@@ -1728,7 +1988,7 @@ nk_fresh
 )
 rm -f /fake/dropped
 [ "$(get nokeep_openmower | cut -d' ' -f1)" = drop ] || bad "nokeep: stopped while deleting: $(get nokeep_openmower)"
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && ! grep -q 'sha256:pl0\|sha256:om ' /fake/layers && [ -z "$(get nokeep_holders)" ] ||
   bad "nokeep: not on after a stop while deleting: $(get openmower), $(cut -d' ' -f1 /fake/layers | tr '\n' ' ')"
 
@@ -1754,10 +2014,10 @@ check_part planner
 echo 2000000000 > /fake/now
 nokeep_due || bad "nokeep: a try not due after its time"
 n=1
-while [ $n -le 6 ]; do WHY=again MANUAL='' update_openmower; n=$((n + 1)); done
+while [ $n -le 6 ]; do WHY=again MANUAL='' ANYWAY='' update_openmower; n=$((n + 1)); done
 [ "$(get openmower_missing | cut -d' ' -f1,2)" = "6 -" ] && ! nokeep_due || bad "nokeep: after six tries: $(get openmower_missing)"
 [ "$(grep -c '^pull' /fake/calls)" = 7 ] || bad "nokeep: tries: $(grep -c '^pull' /fake/calls)"
-WHY=night MANUAL='' update_openmower
+WHY=night MANUAL='' ANYWAY='' update_openmower
 [ "$(grep -c '^pull' /fake/calls)" = 7 ] || bad "nokeep: tried again at night"
 nk_start=1
 nokeep_due && nk_start= || bad "nokeep: no try at its start"
@@ -1767,7 +2027,7 @@ rm /fake/pull_fail
 # (and the schedule can't be held while it's missing: the broker in its container)
 (
   hold() { echo "hold $1" >> /fake/calls; [ -d /fake/c/om ]; }
-  WHY=again MANUAL='' update_openmower
+  WHY=again MANUAL='' ANYWAY='' update_openmower
 )
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] && [ "$(id pl)" = sha256:b1 ] && [ -z "$(get openmower_missing)$(get nokeep_openmower)" ] ||
   bad "nokeep: a try after the download failed: $(get openmower), $(get planner)"
@@ -1778,7 +2038,7 @@ nokeep
 rm /fake/pull_fail
 echo sha256:new > /fake/nostart
 echo "0 MOWING" > /fake/mower
-WHY=again MANUAL='' update_openmower
+WHY=again MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = unconfirmed ] && [ -e /fake/c/om ] && [ -z "$(get openmower_missing)" ] && [ "$(get nokeep_openmower | cut -d' ' -f1)" = back ] ||
   bad "nokeep: there again but not seen running: $(get openmower), $(get openmower_missing)"
 # the version before started by hand meanwhile: said so, not taken for the new one
@@ -1788,7 +2048,7 @@ nokeep
 printf 'r/om@sha256:dom sha256:om r/om@sha256:dom\nr/om:edge sha256:om r/om@sha256:dom\n' >> /fake/refs
 echo "sha256:om l1 l2 l3" >> /fake/layers
 box_at om sha256:om r/om:edge
-WHY=again MANUAL='' update_openmower
+WHY=again MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = "rolled_back hand" ] && [ -z "$(get openmower_prev)$(get nokeep_openmower)$(get openmower_missing)" ] ||
   bad "nokeep: the version before by hand: $(get openmower), prev $(get openmower_prev)"
 # one its registry doesn't have: back to the one before at once
@@ -1829,7 +2089,7 @@ echo sha256:new > /fake/nostart
 )
 [ "$(get openmower)" = "error missing" ] && [ "$(get openmower_missing | cut -d' ' -f3-)" = "back r/om:edge r/om@sha256:dom r/om:edge /stk" ] && [ ! -e /fake/c/om ] ||
   bad "nokeep: the one before not downloaded: $(get openmower), $(get openmower_missing)"
-WHY=again MANUAL='' update_openmower
+WHY=again MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower)" = rolled_back ] && [ "$(id om)" = sha256:om ] && [ "$(id pl | cut -c1-8)" = sha256:b ] || bad "nokeep: the one before on its next try: $(get openmower)"
 
 # stopped halfway, after the new version started
@@ -1841,7 +2101,7 @@ nk_fresh
 status result running
 recover
 [ -n "$(get nokeep_openmower)" ] && grep -q '^VERSION="edge"$' /stk/.env || bad "nokeep: recover undid it: $(get nokeep_openmower)"
-WHY=start MANUAL='' update_openmower
+WHY=start MANUAL='' ANYWAY='' update_openmower
 [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(id om)" = sha256:new ] && [ "$(get planner | cut -d' ' -f1)" = updated ] ||
   bad "nokeep: not on after a stop halfway: $(get openmower), $(get planner)"
 # and the new version doesn't run, the mower out at the start: looked at again later, not in the dock's way
@@ -2059,6 +2319,18 @@ pf_fresh
 [ "$(get openmower)" = "error data" ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && [ "$(id_of r/pl:edge)" = sha256:pl ] &&
   ! grep -q ':rb-' /fake/refs && ! grep -q '^sha256:b1 ' /fake/layers && ! called 'compose om up' && ! grep -q '^pending_\|^changed_' /st/status ||
   bad "first: not as it was after its data: $(get openmower), $(pl_tags), $(cut -d' ' -f1 /fake/layers | tr '\n' ' ')"
+# (the mower leaves the dock while the last look at its firmware is taken: nothing restarted, all as it was)
+pf_fresh
+(
+  real
+  fw_blocked() { echo "0 MOWING" > /fake/mower; return 1; }
+  update_openmower
+  echo $? > /fake/said
+)
+[ "$(cat /fake/said)" = 2 ] && [ "$(id om)" = sha256:om ] && [ "$(id pl)" = sha256:pl ] && ! called 'compose om up' && called '^unhold' &&
+  ! grep -q ':rb-' /fake/refs && ! grep -q '^pending_\|^changed_\|^openmower_fw_check' /st/status ||
+  bad "first: restarted as the mower left the dock: $(cat /fake/said), $(id om), $(grep '^pending_\|^changed_\|^openmower_fw_check' /st/status)"
+rm -f /fake/said
 # the new version doesn't run: both back, the planner's .env and its build on the new version too
 pf_fresh
 echo 'openmower latest' > "$CONF"
@@ -2104,6 +2376,21 @@ rm /fake/external
 (real && update_openmower)
 [ "$(get planner | cut -d' ' -f1)" = updated ] && [ "$(first 'compose om up -d')" -lt "$(first 'compose pl .* build svc')" ] ||
   bad "first: built first without OM_PLANNER=external: $(grep '^compose' /fake/calls | tr '\n' '|')"
+# (cut short there: built after OpenMower is seen running, also one the updater never built before)
+for w in sha256:om ""; do
+  pf_fresh
+  rm /fake/external
+  status planner_base_id $w
+  (
+    real
+    seen() { exit 9; }
+    update_openmower
+  )
+  [ -n "$(get pending_openmower)" ] && [ "$(id pl)" = sha256:pl ] || bad "after: not cut short: $(grep '^pending_' /st/status), $(id pl)"
+  (real && settle)
+  [ "$(get openmower | cut -d' ' -f1)" = updated ] && [ "$(get planner | cut -d' ' -f1)" = updated ] && [ "$(id pl)" = sha256:b1 ] && [ "$(get planner_base_id)" = sha256:new ] ||
+    bad "after a stop: the planner built on '$w' isn't built again: $(get openmower), $(get planner), runs $(id pl)"
+done
 # its VERSION read once: one that can't be read a moment later isn't taken for edge
 nk_fresh
 box_at om sha256:loc r/om:mine
@@ -2950,7 +3237,6 @@ on_om() { [ "$(policies)" = "om:unless-stopped:running omq:unless-stopped:runnin
 # on the OS as before, the way back offered
 on_still() { running mowbite-os && [ -z "$(get switch_os)" ] && [ "$(get os_switch | cut -d' ' -f1)" = on ]; }
 no_notes() { ! grep -qE '^(switch_os|os_ran|os_drop|os_image|os_env|os_data|os_safety|gone_[a-z_]*) ' /st/status; }
-first() { grep -n -- "$1" /fake/calls | head -n1 | cut -d: -f1; }
 last() { grep -n -- "$1" /fake/calls | tail -n1 | cut -d: -f1; }
 
 # offered: the image here, from its registry next to OpenMower, with OpenMower deleted first, and not

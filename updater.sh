@@ -112,11 +112,30 @@ om_held() {
     echo automatic
   fi
 }
-# OpenMower's container is there and doesn't run
-om_stopped() {
-  case $(docker inspect -f '{{.State.Status}}' "$OM" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
+# the same for a person before what restarts it by hand, looked at when asked: none too when it doesn't run
+# form: status openmower_held none|paused|automatic|params <unix s>
+held_look() {
+  local w=
+  ! running "$OM" || w=$(om_held)
+  status openmower_held "${w:-none}" "$(now)"
+}
+# whether a person asks for its restart after hearing that it ends nothing (up to half an hour ago: the updater itself
+# may go first)
+told_none() {
+  # shellcheck disable=SC2046
+  set -- $(get openmower_held)
+  [ "$1" = none ] && [ $(($(now) - $2)) -le 1800 ]
+}
+# what stands against OpenMower's restart: by itself, or asked for but only since then. nothing for a person who knows or
+# whose app didn't ask (ANYWAY)
+# form: status openmower error paused|automatic|params [asked]
+held_why() { [ -n "$ANYWAY" ] || om_held; }
+# container $1 is there and doesn't run
+is_off() {
+  case $(docker inspect -f '{{.State.Status}}' "$1" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
   return 1
 }
+om_stopped() { is_off "$OM"; }
 # OpenMower doesn't drive the mower: idle, in the dock or not, or no answer from it at all. no broker: no telling, so not,
 # but while its container doesn't run (its legacy image has the broker in it)
 quiet() {
@@ -238,6 +257,15 @@ hold() {
     held="$held $b"
   done
   sleep "$HOLD_WAIT"
+}
+# held for OpenMower's start. off with no broker to ask (its legacy image has the broker in it): nothing to hold it at yet
+# and nothing that drives the mower, held as soon as that broker answers (rehold)
+hold_start() {
+  if { om_stopped || gone "$OM"; } && ! os_host && [ -z "$(mower)" ]; then
+    held=" $(own_broker)"
+  else
+    hold openmower
+  fi
 }
 # whether hold would take now, without holding anything: not on MowBite OS, OpenMower's brokers known and answering
 can_hold() {
@@ -745,6 +773,7 @@ put_data() {
   done < "$dir/what"
   room_for $(($(du -sm "$dir" | cut -f1) + ROOM_DATA)) || { log "$p: not enough room to put its data back ($(free_mb) MB free)"; return 1; }
   status data_put "$p" "$dir"
+  ! running "$(box "$p")" || stops "$(box "$p")"
   docker stop "$(box "$p")" > /dev/null 2>&1
   if ! keep_data "$p" put "$dir"; then
     status data_put
@@ -1001,6 +1030,45 @@ available() {
 
 # --- starting a part and seeing it run ---
 
+# container $1 about to be stopped for its restart, no: started again. with the power gone in between docker leaves it off
+# for good, restart: unless-stopped or not (left_off)
+# form: status stopping <container> ...
+stops() { listed stopping "$@"; }
+# the same for one about to be removed (left_names)
+# form: status removing <container> ...
+removes() { listed removing "$@"; }
+listed() {
+  local key="$1" was list
+  shift
+  was=$(get "$key")
+  case " $was " in *" $1 "*) [ "${2:-}" = no ] || return 0 ;; *) [ "${2:-}" != no ] || return 0 ;; esac
+  list=$(echo "$was" | tr ' ' '\n' | grep -vxF -- "$1")
+  [ "${2:-}" = no ] || list="$list $1"
+  # shellcheck disable=SC2086
+  status "$key" $list
+}
+# docker's own restart of a container
+again() {
+  local rc
+  stops "$1"
+  docker restart "$1" > /dev/null 2>&1
+  rc=$?
+  stops "$1" no
+  return $rc
+}
+# what an up cut short while it makes container $1 anew leaves as <12 hex>_<name>: named $1 when the one before is gone
+# already, else deleted (never started, the next up makes it again)
+named_again() {
+  local x
+  x=$(docker ps -a --filter status=created --format '{{.Names}}' | grep "^[0-9a-f]\{12\}_$(re "$1")\$" | head -n1)
+  [ -n "$x" ] || return 0
+  if exists "$1"; then
+    docker rm "$x" > /dev/null 2>&1 && log "$1: $x left by a restart cut short, deleted"
+  else
+    docker rename "$x" "$1" && log "$1: found as $x, named $1 again"
+  fi
+}
+
 # a part started on what its tag says now, then seen running on the image $2 and answering (check_of), within two
 # minutes, a built one within five, OpenMower within six. OpenMower after its update (openmower_fw_check on) also with
 # the motors not kept off for the firmware, at least not for longer than a minute after it answers (fw_failed then). 1
@@ -1010,22 +1078,19 @@ available() {
 restart() { start_part "$1" && seen "$1" "$2"; }
 # started, without a look whether it runs
 start_part() {
-  local c p s x force=
+  local c x force=
   c=$(box "$1")
   progress "$1" restart
   # (one that runs an image that isn't there any more is made anew: compose takes it for the same and leaves it)
   docker image inspect "$(image_of "$c")" > /dev/null 2>&1 || force=1
-  p=$(label "$c" project)
-  s=$(service "$c")
-  if ! compose $T_UP "$c" up -d --no-deps --no-build --pull never ${force:+--force-recreate} "$s" >> "$LOG" 2>&1; then
-    # (an up cut short while it makes it anew leaves it under another name)
-    if ! exists "$c" && [ -n "$p" ] && [ -n "$s" ]; then
-      x=$(docker ps -a --filter "label=com.docker.compose.project=$p" --filter "label=com.docker.compose.service=$s" --format '{{.Names}}' | head -n1)
-      [ -n "$x" ] && docker rename "$x" "$c" && log "$1: found as $x, named $c again"
-    fi
+  stops "$c"
+  if ! compose $T_UP "$c" up -d --no-deps --no-build --pull never ${force:+--force-recreate} "$(service "$c")" >> "$LOG" 2>&1; then
+    named_again "$c"
+    stops "$c" no
     log "$1: compose couldn't start it"
     return 1
   fi
+  stops "$c" no
   # (the builds made first for it right after it: they wait for its ROS master)
   if [ "$1" = openmower ]; then
     for x in $(om_builds); do start_part "$x" || log "$x: not started with OpenMower"; done
@@ -1134,10 +1199,17 @@ go_back() {
   return 0
 }
 
+# a part stopped for its new version and never started on it: nothing says the mower is idle without OpenMower, nor
+# without the planner it waits for (OM_PLANNER=external)
+cut_off() {
+  local p
+  for p in $(part_ids); do [ -n "$(get "pending_$p")" ] && is_off "$(box "$p")" && return 0; done
+  return 1
+}
 # the parts restarted on a new version and not seen running yet (a run stopped right then, or the mower wasn't idle):
 # started if a restart was cut off, then seen running, or back to the one before
 settle() {
-  local p x left
+  local p x left off
   for p in $(part_ids); do
     # (pending: the rollback tag, the tag it goes back under, the image it has to run on, what's left out when it doesn't:
     # an image id and its digest, or a commit and the id of its base)
@@ -1145,9 +1217,14 @@ settle() {
     set -- $(get "pending_$p")
     [ -n "$1" ] || continue
     left=$(get "pending_$p" | cut -d' ' -f4-)
-    # (OpenMower and builds: with the schedule held)
-    case $(kind "$p") in openmower | build) hold "$p" || continue ;; esac
-    if ! harmless "$p" && ! quiet; then
+    # (OpenMower and builds: with the schedule held. a build that's off is started also without: it drives nothing)
+    off=
+    ! is_off "$(box "$p")" || off=1
+    case $(kind "$p") in
+    openmower) hold_start || continue ;;
+    build) hold "$p" || [ -n "$off" ] || continue ;;
+    esac
+    if ! harmless "$p" && ! quiet && { [ -z "$off" ] || [ "$p" = openmower ]; }; then
       unhold
       log "$p: still to be seen running, the mower isn't idle, later"
       continue
@@ -1184,7 +1261,7 @@ settle() {
         # (not after new firmware: the way back would need the old one too)
         if [ -n "$x" ]; then x=; else x=$(prev_of "$1" "$(repo_of "$2")"); fi
         status openmower_prev ${x:+"$x"}
-        rebuild_on_om "$(ref_of "$OM")"
+        rebuild_on_om "$(ref_of "$OM")" new
       fi
       # (another tag than before, a channel or a stable release: the one before goes once nothing names it)
       [ "$(ref_of "$(box "$p")")" = "$2" ] || drop_tag "$2"
@@ -1294,8 +1371,9 @@ newest_back() {
 }
 
 update_image() {
-  local p="$1" c current repo before target back pulled file v need remote d
+  local p="$1" c g rc current repo before target back pulled file v need remote d
   c=$(box "$p")
+  g=$(gate "$p")
   progress "$p" prepare
   running "$c" || { log "$p: not running, left as it is"; outcome "$p" stopped; return 0; }
   current=$(ref_of "$c")
@@ -1352,7 +1430,7 @@ update_image() {
   # kept before anything moves its tag (an image only built here is gone once its tag is on another one)
   back=$(keep_back "$repo" "$before" "$p")
   [ -n "$back" ] || { log "$p: the version before can't be kept, nothing changed"; outcome "$p" error keep; return 1; }
-  with_progress "$p" "$(gate "$p")" pull_image "$target"
+  with_progress "$p" "$g" pull_image "$target"
   case $? in
   0) ;;
   2) undo_back "$back" "$current" && return 2 ;;
@@ -1395,19 +1473,22 @@ update_image() {
       return 1
     fi
   fi
-  # the last word before it restarts
-  if [ "$(gate "$p")" = mower ] && ! docked; then
-    log "$p: the mower left the dock, nothing changed"
-    undo_change "$p"
-    undo_back "$back" "$current"
-    return 2
+  # the last word before it restarts, the dock once more after its data (that may take a while)
+  rc=0
+  if ! gate_ok "$g"; then
+    rc=2
+  elif ! keep_data "$p" update; then
+    rc=1
+  elif ! gate_ok "$g"; then
+    rc=2
   fi
-  if ! keep_data "$p" update; then
+  if [ $rc -ne 0 ]; then
+    [ $rc -eq 1 ] || log "$p: the mower left the dock"
     log "$p: nothing changed"
     undo_change "$p"
     undo_back "$back" "$current"
-    outcome "$p" error data
-    return 1
+    [ $rc -eq 2 ] || outcome "$p" error data
+    return $rc
   fi
   log "$p: $current -> $target"
   status "pending_$p" "$back" "$current" "$pulled" "$pulled" ${d:+"$d"}
@@ -2031,7 +2112,7 @@ pf_backed() {
 }
 
 update_openmower() {
-  local ref repo before old_version want target remote need free back rc prev d pd at p ph='' both=''
+  local ref repo before old_version want target remote need free back rc prev d pd at p fw ph='' both=''
   [ "$(kind openmower)" = openmower ] || return 0
   # (its update without a copy: on from where it is)
   ! nokeep_busy || { nokeep_on; return; }
@@ -2096,10 +2177,10 @@ update_openmower() {
   fi
   # not by itself while OpenMower on automatic is paused: the restart would end that, it would set off. asked again last
   # before the restart. nothing to wait for in the dock: once the pause ends it leaves it
-  [ -n "$MANUAL" ] || ph=$(om_held)
+  ph=$(held_why)
   if [ -n "$ph" ]; then
-    log "openmower: not by itself, it could set off after its restart ($ph), it stays as it is"
-    outcome openmower error "$ph"
+    log "openmower: it could set off after its restart ($ph), it stays as it is"
+    outcome openmower error "$ph" ${MANUAL:+asked}
     return 1
   fi
   # (asked before GBs are downloaded for nothing, again before the restart)
@@ -2170,12 +2251,23 @@ update_openmower() {
     rc=3
   elif [ $rc -eq 0 ] && ! keep_data openmower update; then
     rc=6
-  elif [ $rc -eq 0 ] && [ -z "$MANUAL" ] && ph=$(om_held) && [ -n "$ph" ]; then
-    log "openmower: not by itself, it could set off after its restart ($ph), it stays as it is"
+  elif [ $rc -eq 0 ] && ph=$(held_why) && [ -n "$ph" ]; then
+    log "openmower: it could set off after its restart ($ph), it stays as it is"
     rc=8
-  elif [ $rc -eq 0 ] && [ -n "$both" ] && ! docked; then
-    log "openmower: the mower left the dock, it stays as it is"
-    rc=2
+  fi
+  # (what it notes, the dock asked once more after it: all of that took a while)
+  if [ $rc -eq 0 ]; then
+    # (its way back by hand: the version before, from its registry again)
+    prev=$(prev_of "$before" "$repo")
+    d=$(id_of "$target")
+    pd=$(om_digests "$d" "$repo" "$remote")
+    # (the motors kept off for the firmware already: not the new version's doing)
+    fw=on
+    fw_blocked && fw=off
+    if ! docked; then
+      log "openmower: the mower left the dock, it stays as it is"
+      rc=2
+    fi
   fi
   if [ $rc -ne 0 ]; then
     unhold
@@ -2194,22 +2286,13 @@ update_openmower() {
     5) outcome openmower error schedule "$at" && return 2 ;;
     6) outcome openmower error data ;;
     7) outcome openmower error planner ;;
-    8) outcome openmower error "$ph" ;;
+    8) outcome openmower error "$ph" ${MANUAL:+asked} ;;
     *) outcome openmower error pull ;;
     esac
     return 1
   fi
-  # (its way back by hand: the version before, from its registry again)
-  prev=$(prev_of "$before" "$repo")
-  d=$(id_of "$target")
-  pd=$(om_digests "$d" "$repo" "$remote")
-  # (the motors kept off for the firmware already: not the new version's doing)
-  if fw_blocked; then
-    log "openmower: the motors are off for the firmware already, the new version isn't checked for it"
-    status openmower_fw_check off
-  else
-    status openmower_fw_check on
-  fi
+  [ $fw = on ] || log "openmower: the motors are off for the firmware already, the new version isn't checked for it"
+  status openmower_fw_check $fw
   # shellcheck disable=SC2086
   status pending_openmower "$back" "$ref" "$d" "$d" $pd
   for p in $(pf_ids); do
@@ -2255,7 +2338,8 @@ update_openmower() {
 # its digest (openmower_prev) under the tag that runs, as long as the registry has it. the version that ran is left out
 # of the automatic updates, it runs again when the one before doesn't answer
 back_openmower() {
-  local ref repo before prev need free back failed at
+  local ref repo before prev need free back failed at ph ANYWAY=
+  told_none || ANYWAY=1
   if nokeep_busy; then
     log "openmower: its update without a copy isn't done, that goes on first"
     outcome openmower error nokeep
@@ -2299,6 +2383,13 @@ back_openmower() {
     return 2
   fi
   hold openmower || { undo_back "$back" "$ref"; outcome openmower error hold; return 1; }
+  if ph=$(held_why) && [ -n "$ph" ]; then
+    unhold
+    log "openmower: it could set off after its restart ($ph), it stays as it is"
+    undo_back "$back" "$ref"
+    outcome openmower error "$ph" asked
+    return 1
+  fi
   docked || { unhold; log "openmower: the mower left the dock, it stays as it is"; undo_back "$back" "$ref"; return 2; }
   log "openmower: kept the version that ran as $back, back to $prev"
   leave_out openmower "$before" "$repo" || { unhold; undo_back "$back" "$ref"; outcome openmower error keep; return 1; }
@@ -2414,7 +2505,9 @@ gone_builds() {
 }
 # a container stopped and removed through its stack, never its volumes (no -v)
 box_rm() {
+  removes "$1"
   compose $T_UP "$1" rm -s -f "$(service "$1")" >> "$LOG" 2>&1
+  removes "$1" no
   ! exists "$1"
 }
 tags_of() { docker image inspect -f '{{range .RepoTags}}{{.}} {{end}}' "$1" 2>/dev/null; }
@@ -2512,8 +2605,8 @@ nokeep_on() {
 nokeep_rm() {
   local p c at ph why=
   if exists "$OM"; then
-    if [ -z "$held" ] && ! hold openmower; then why=hold; elif ! docked; then why=not_docked; elif at=$(soon); then why="schedule $at"
-    elif [ -z "$MANUAL" ] && ph=$(om_held) && [ -n "$ph" ]; then why=$ph; fi
+    if [ -z "$held" ] && ! hold openmower; then why=hold; elif at=$(soon); then why="schedule $at"
+    elif ph=$(held_why) && [ -n "$ph" ]; then why="$ph${MANUAL:+ asked}"; elif ! docked; then why=not_docked; fi
   fi
   [ -n "$why" ] || for p in $(noted) openmower; do
     c=$(get "gone_$p" | cut -d' ' -f1)
@@ -2532,16 +2625,18 @@ nokeep_rm() {
   fi
   status nokeep_openmower drop "$(get nokeep_openmower | cut -d' ' -f2-)"
 }
-# the containers removed so far made again on the images they ran on, started when they ran, the notes gone
+# the containers removed so far made again on the images they ran on, started when they ran (also one only stopped so
+# far), the notes gone
 nokeep_undo() {
-  local p c back=''
+  local p c st back=''
   for p in openmower $(noted); do
     c=$(get "gone_$p" | cut -d' ' -f1)
-    [ -n "$c" ] && ! exists "$c" || continue
-    if [ "$(get "gone_$p" | cut -d' ' -f3)" = stopped ]; then
+    st=$(get "gone_$p" | cut -d' ' -f3)
+    [ -n "$c" ] && ! running "$c" && { [ "$st" != stopped ] || ! exists "$c"; } || continue
+    if [ "$st" = stopped ]; then
       compose $T_UP "$c" up --no-start --no-deps --no-build --pull never "$(service "$c")" >> "$LOG" 2>&1
     else
-      { [ "$p" != openmower ] || [ -n "$held" ] || hold openmower; } && start_part "$p" && back="$back $p"
+      { [ "$p" != openmower ] || [ -n "$held" ] || hold_start; } && start_part "$p" && back="$back $p"
     fi || log "$p: $c couldn't be made again"
   done
   # (looked at once all are started: with OM_PLANNER=external OpenMower doesn't answer without the planner)
@@ -2605,7 +2700,7 @@ nokeep_go() {
   if [ "$way" = back ]; then pull=$prev tag=$ref; else pull=$target tag=$target; fi
   if exists "$OM"; then
     # (no broker while its container doesn't run: none to hold the schedule on, and nothing drives the mower)
-    [ -n "$held" ] || { [ -z "$(mower)" ] && om_stopped; } || hold openmower || { outcome openmower error hold; return 1; }
+    [ -n "$held" ] || hold_start || { outcome openmower error hold; return 1; }
     if ! quiet; then
       log "openmower: started on $tag and not seen running yet, the mower isn't idle: looked at again later"
       outcome openmower unconfirmed
@@ -4202,7 +4297,7 @@ change_name() { if [ "$1" = sound ]; then echo "sound settings"; else echo calib
 # that. not in the dock it waits for it (<kind>_pending, the newest request, tried each round for CALIB_WAIT, $3 later
 # then: not while its restart would end OpenMower's pause, see om_held)
 change() {
-  local out img since what ph
+  local out img since what ph=
   what=$(change_name "$1")
   out=$(not_now)
   if [ -n "$out" ]; then
@@ -4211,8 +4306,9 @@ change() {
     log "$what: nothing written, $([ "$out" = stopped ] && echo "OpenMower doesn't run" || echo "MowBite OS runs on the mower")"
     return 1
   fi
-  # (still in the dock once the schedule is held: a start sent just before shows by then)
+  # (still in the dock once the schedule is held: a start sent just before shows by then. last of all, the pause before)
   if docked && img=$(image_of "$OM") && hold openmower; then
+    [ -z "${3:-}" ] || ph=$(om_held)
     docked || unhold
   elif docked; then
     waits "$1"
@@ -4227,7 +4323,7 @@ change() {
     said "$1" waiting "$(now)"
     return 2
   fi
-  if [ -n "${3:-}" ] && ph=$(om_held) && [ -n "$ph" ]; then
+  if [ -n "$ph" ]; then
     unhold
     waits "$1"
     said "$1" error "$(now)" "$ph"
@@ -4253,14 +4349,14 @@ change() {
   [ "$1" != calib ] || [ "$2" = back ] || status calib_last "$(now)" $(printf '%s\n' "$out" | awk '$1 == "ok" { print $2, $3, $4 }')
   progress openmower restart
   # (what apps see of the file as it is now, before they see what came of it)
-  if docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"; then
+  if again "$OM" && rehold && seen openmower "$img"; then
     "$1"_look
     mode_look
     if [ "$2" = back ]; then said "$1" back "$(now)"; else said "$1" written "$(now)"; fi
   else
     log "$what: OpenMower didn't answer on it, back to the file before"
     if [ "$2" = back ]; then calib_run "$1" undo; else calib_run "$1" back; fi > /dev/null
-    docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"
+    again "$OM" && rehold && seen openmower "$img"
     "$1"_look
     mode_look
     said "$1" error "$(now)" not_running
@@ -4674,6 +4770,39 @@ update_part() {
 
 # --- stopped halfway ---
 
+# before its parts are looked for: the names of those first, also of one that waits to be seen running without its note (a
+# version before it didn't write one). one it was removing and had noted for it (gone_<part>) is removed then, what it
+# was removed for goes on. on the way to MowBite OS and back those go on by themselves
+left_names() {
+  local c p
+  for p in $(part_ids); do [ -z "$(get "pending_$p")" ] || running "$(box "$p")" || stops "$(box "$p")"; done
+  for c in $(get stopping); do named_again "$c"; done
+  for c in $(get removing); do
+    if [ -n "$(gone_of "$c")" ] && is_off "$c" && ! os_busy; then
+      box_rm "$c" && log "$c: removed, that was cut short"
+    fi
+    removes "$c" no
+  done
+}
+# the containers it had stopped for their restart when it ended, docker leaves them off then: started as they are, like
+# with the mower's power back. one that waits to be seen running keeps its note, it's settle's. not on the way to
+# MowBite OS and back or while OpenMower's update without a copy goes on: those go on by themselves
+left_off() {
+  local c p
+  for c in $(get stopping); do
+    p=$(part_of "$c")
+    if ! exists "$c" || running "$c" || os_busy || nokeep_busy || { [ "$c" = "$OM" ] && os_host; }; then
+      :
+    elif [ -n "$p" ] && [ -n "$(get "pending_$p")" ]; then
+      continue
+    elif docker start "$c" > /dev/null 2>&1; then
+      log "$c: stopped for its restart when the updater ended, started now"
+    else
+      log "$c: stopped for its restart when the updater ended, it can't be started"
+    fi
+    stops "$c" no
+  done
+}
 # a run that didn't end (the power gone, the container stopped): data being put back is put back, a file it changed for
 # a part it hadn't restarted yet goes back, if nobody changed it since; a tag moved to an image that never started goes
 # back on the one that runs; a part it had restarted is looked at again (settle). nothing starts later on something
@@ -4694,7 +4823,9 @@ recover() {
     fi
     [ -n "$(get "pending_$1")" ] || running "$(box "$1")" || restart_same "$1"
   fi
-  [ "$(get result)" = running ] || return 0
+  left_off
+  c=$(get stopping | cut -d' ' -f1)
+  [ "$(get result)" = running ] || { [ -z "$c" ] || alone "$(part_of "$c")" settle; return 0; }
   log "the last run was stopped halfway, putting back what didn't run yet"
   for p in $(part_ids); do
     [ -n "$(get "changed_$p")" ] && [ -z "$(get "pending_$p")" ] && undo_change "$p"
@@ -4946,7 +5077,7 @@ restart_box() {
       return 0
     fi
     progress openmower restart
-    if docker restart "$OM" > /dev/null 2>&1 && rehold && seen openmower "$img"; then
+    if again "$OM" && rehold && seen openmower "$img"; then
       status restarted "$1" "done" "$(now)"
       log "$1: started again, asked for on its page"
     else
@@ -4963,7 +5094,7 @@ restart_box() {
     unhold
     status restarted "$1" refused "$(now)" busy
     log "$1: not started again, the schedule couldn't be held or the mower drives"
-  elif docker restart "$1" > /dev/null 2>&1; then
+  elif again "$1"; then
     unhold
     status restarted "$1" "done" "$(now)"
     log "$1: started again, asked for on its page"
@@ -5279,7 +5410,7 @@ run() {
   status taken
   rebuilt=
   # (one restarted before and not seen running yet comes first)
-  if docked; then
+  if docked || cut_off; then
     [ -n "$(for p in $(part_ids); do get "pending_$p"; done)" ] && did=1
     settle
   fi
@@ -5287,12 +5418,14 @@ run() {
   MANUAL=
   NOKEEP=
   BOTH=
+  ANYWAY=
   case $why in
   request) MANUAL=1 ;;
   nokeep) MANUAL=1 NOKEEP=1 ;;
   nokeep_both) MANUAL=1 NOKEEP=1 BOTH=1 ;;
   both) MANUAL=1 BOTH=1 ;;
   esac
+  [ -z "$MANUAL" ] || told_none || ANYWAY=1
   waited=
   for p in $parts; do
     # (built on OpenMower's new version in this run already)
@@ -5454,6 +5587,7 @@ status embed 1
 status taken
 status looking
 alive
+left_names
 find_parts
 mode_look
 recover
@@ -5471,6 +5605,7 @@ while :; do
   serve
   alive
   taken=
+  more=
   if asked; then
     # taken away first: what comes in meanwhile waits for the next round. its page knows at once that it's on it
     if mv "$REQ" "$REQ.$$"; then
@@ -5551,6 +5686,10 @@ while :; do
         fi
         ;;
       room) check_room ;;
+      held)
+        held_look
+        more=1
+        ;;
       containers) look_boxes ;;
       logs) box_logs "$a" ;;
       restart) restart_box "$a" ;;
@@ -5643,7 +5782,8 @@ while :; do
       done_day=$(date -d "@$start" +%F)
       status night_done "$done_day"
     fi
-  elif [ -n "$half" ] || [ $(($(now) - ${last:-0})) -ge $CHECK_EVERY ]; then
+  elif [ -z "$more" ] && { [ -n "$half" ] || [ $(($(now) - ${last:-0})) -ge $CHECK_EVERY ]; }; then
+    # (not right after held: what it was asked for comes next)
     check_all
   fi
   # (and one that came in during those)
