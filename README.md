@@ -148,13 +148,15 @@ line that gives it the folder.
   updater checks which firmware it needs. If yours isn't compatible, OpenMower stays unchanged, and its card offers to
   update both together. That only happens when you tap it, never at night, and only with the mower ready in the dock.
   Everything is downloaded first. Then OpenMower stops, the firmware is installed, and OpenMower starts again. If that
-  doesn't work, the updater goes back to the previous version and installs the newest firmware that matches it. If you
-  built your firmware yourself, the updater can't restore it. Don't turn the mower off during the update. To update
-  both yourself, put the mower in the dock and set `VERSION="latest"` in OpenMower's `.env`. Then run
-  `openmower pull`, `openmower start`, and `openmower update-firmware`. If you use the MowBite Planner, also set
-  `OPENMOWER_VERSION=latest` in its `.env` and rebuild it. Test the emergency stop before you mow. If the firmware can't
-  be checked in advance and the new version doesn't work with yours, the updater goes back to the previous version and
-  shows the reason.
+  doesn't work, the updater goes back to the previous version and installs the newest firmware that matches it. If there
+  isn't room for two versions, the card offers to delete the running version first. Both firmware versions are
+  downloaded before that, and the board only gets the new one once the new OpenMower is on the mower. Going back then
+  needs internet, and the mower can't drive or mow until it's restored. If you built your firmware yourself, the updater
+  can't restore it. Don't turn the mower off during the update. To update both yourself, put the mower in the dock and
+  set `VERSION="latest"` in OpenMower's `.env`. Then run `openmower pull`, `openmower start`, and `openmower
+  update-firmware`. If you use the MowBite Planner, also set `OPENMOWER_VERSION=latest` in its `.env` and rebuild it.
+  Test the emergency stop before you mow. If the firmware can't be checked in advance and the new version doesn't work
+  with yours, the updater goes back to the previous version and shows the reason.
 - **OpenMowerOS 3:** there OpenMower updates with the system (`openmower update-os`). The updater leaves OpenMower alone
   and keeps the other apps up to date.
 - **Apps built from GitHub** (like the MowBite Planner): built again when GitHub has something new. The planner follows
@@ -277,7 +279,8 @@ network.
   and `updater`. What came of an app last is `status.<app>`, from when `status.<app>_at` (unix time), the mower's time
   zone `status.clock` (`+0100`)
 - `POST ?nokeep=openmower`: OpenMower without a copy of the version that runs, only while `status.openmower_nokeep`
-  offers it (`yes ...`)
+  offers it (`yes ...`). When the offer ends with two firmware versions, the board's firmware goes with it and only
+  `?nokeep_both=openmower` is taken. `status.nokeep_fw` then says what the board has
 - `POST ?switch=os`: MowBite OS in OpenMower's place, only while `status.os_switch` offers it (`yes`). `?switch=openmower`:
   back to OpenMower, while it runs MowBite OS (`?switch=anyway`: with an emergency stop that can't be reset there, or
   after `status.os` said `error silent`). It takes the newest stable release of the OS (`status.os_release`), the

@@ -238,6 +238,17 @@ const STATUS = JSON.stringify({
       if (posts.join() !== 'held,held,' + query) bad(query + ': confirmed, but ' + posts);
     }
   }
+  // (under the offer with the board's firmware: only the question's own buttons, named after what goes)
+  for (const [query, yes] of [['nokeep_both=openmower', 'Delete and update anyway'], ['both=openmower', 'Restart anyway']]) {
+    run('asked = false; before = null');
+    answer = {status: 200, text: JSON.stringify({...room, parts: omPart, status: {...room.status, openmower: 'nospace 5900 1730', openmower_available: 'firmware x', openmower_needs: 'sha256:n sha256:r yes',
+      openmower_both: 'v1.6.1 v1.5.0', openmower_line: '1.5 1.6', openmower_nokeep: 'yes 201 - - r/om:v1.5.0 v1.6.1 v1.5.0', openmower_held: 'paused 1'}})};
+    await run('load()');
+    run(`before = {query: '${query}', said: '', at: Date.now(), why: 'paused'}`);
+    const card = run('partCard(PARTS()[0])');
+    if (find(card, 'both:openmower') || find(card, 'nokeep:openmower') || find(card, 'now:openmower')) bad(query + ': other buttons next to the question');
+    if (!find(card, 'held:yes') || find(card, 'held:yes').textContent !== yes) bad(query + ': confirmed as ' + (find(card, 'held:yes') || {}).textContent);
+  }
   // (an updater that doesn't know it, one that doesn't say: as one that can't be read)
   run('asked = false; before = null');
   posts.length = 0;
@@ -323,6 +334,28 @@ const STATUS = JSON.stringify({
     card = await show({openmower: 'rolled_back both', openmower_at: String(Math.floor(Date.now() / 1000))});
     if (!/update of openmower didn't work/i.test(run('overview()').textContent)) bad('both: back, the top: ' + run('overview()').textContent);
     if (!card.includes('running again with matching firmware') || !card.includes('Update OpenMower and firmware') || card.split(heed).length !== 2 || card.includes('can install both together')) bad('both: back: ' + card);
+    // without room for both versions: the one that runs deleted first, with the firmware when the offer says so
+    const room4 = 'yes 201 planner r/om:edge,r/pl:edge -';
+    card = await show({openmower: 'nospace 5900 1730', openmower_nokeep: room4 + ' v1.6.1 v1.5.0'});
+    if (!card.includes('Delete the old version and update both') || !/board to 1\.6\.1.*/.test(card) || !card.includes('installs firmware 1.5.0. This needs internet') || card.split('Try again without deleting').length !== 2 || card.includes('Update OpenMower and firmware') || card.includes("There's no way back") || /undefined|\{/.test(card)) bad('both, no copy: the offer: ' + card);
+    // (asked for under its own name with the firmware)
+    run('const realAsk = ask; let sent = ""; ask = (q) => (sent = q)');
+    for (const [fw, want] of [[' v1.6.1 v1.5.0', 'nokeep_both=openmower'], ['', 'nokeep=openmower']]) {
+      await show({openmower: 'nospace 5900 1730', openmower_nokeep: room4 + fw, ...(fw ? {} : {openmower_needs: '', openmower_both: ''})});
+      run("sent = ''; sure = 'nokeep:openmower'; sureAt = 0");
+      find(run(`partCard(${om})`), 'nokeep:openmower').click();
+      if (run('sent') !== want) bad('both, no copy: asked for as ' + run('sent') + ', not ' + want);
+    }
+    run('ask = realAsk; sure = null');
+    card = await show({openmower: 'nospace 5900 1730', openmower_nokeep: 'no room 7000 6000'});
+    if (!card.includes("isn't possible here: even then there isn't room enough")) bad('both, no copy: not possible: ' + card);
+    card = await show({openmower: 'nospace 5900 1730', openmower_needs: '', openmower_both: '', openmower_nokeep: room4});
+    if (!card.includes("There's no way back") || !/Delete the old version and update(?! both)/.test(card) || !card.includes('Try again without deleting')) bad('no copy: the offer without firmware: ' + card);
+    card = await show({openmower: 'error fw_board', openmower_at: '1'});
+    if (!card.includes("the mower's board couldn't be found")) bad('both, no copy: the board not found: ' + card);
+    card = await show({openmower: 'error missing', nokeep_fw: 'none v1.6.1 v1.5.0', nokeep_openmower: 'back r/om:edge r/om@sha256:d r/om:edge -', openmower_missing: '0 1 back r/om:edge r/om@sha256:d r/om:edge /stk'});
+    if (!card.includes('installs the matching firmware afterwards') || card.includes('no working firmware')) bad('both, no copy: missing: ' + card);
+    if (run("stepsOf('openmower', 'firmware')").join() !== 'back,download,extract,firmware,restart,wait') bad('both, no copy: its steps back: ' + run("stepsOf('openmower', 'firmware')"));
     // no firmware on the board: what to do, nothing else offered, the top red for as long as it lasts
     card = await show({openmower: 'error fw', openmower_at: '1', openmower_fw_put: 'old v1.6.1 v1.5.0'});
     if (!card.includes('no working firmware') || !card.includes('--tag v1.5.0') || !card.includes('Install firmware again') || !card.includes('Firmware missing') || card.includes('Firmware update needed') || card.includes('Update OpenMower and firmware')) bad('both: no firmware: ' + card);

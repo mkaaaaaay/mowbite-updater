@@ -113,6 +113,14 @@ const DE = {
   "The mower can't drive or mow until firmware is installed. Leave it in the dock and try again. If that doesn't help, turn it off and back on, then try again.":
     'Bis sie aufgespielt ist, kann der Mäher weder fahren noch mähen. Lass ihn im Dock stehen und versuche es noch einmal. Hilft das nicht, schalte den Mäher aus und wieder ein und versuche es erneut.',
   'Install firmware again': 'Firmware noch einmal aufspielen',
+  "This also updates the firmware on the mower's board to {fw}. Both firmware versions are downloaded before anything is deleted, and the new one is only installed once the new OpenMower is on the mower.":
+    'Dabei bekommt auch die Platine des Mähers die Firmware {fw}. Beide Firmware-Versionen werden geladen, bevor etwas gelöscht wird. Aufgespielt wird die neue erst, wenn das neue OpenMower auf dem Mäher ist.',
+  "If the update doesn't work, the updater downloads the old version again and installs firmware {old}. This needs internet, and the mower can't drive or mow until the old version is back.":
+    'Klappt das Update nicht, lädt der Updater die alte Version neu und spielt die Firmware {old} auf. Ohne Internet geht das nicht, und der Mäher kann bis dahin weder fahren noch mähen.',
+  'Delete the old version and update both': 'Alte Version löschen und beides aktualisieren',
+  'Try again without deleting': 'Ohne Löschen noch einmal versuchen',
+  'The updater installs the matching firmware afterwards.': 'Die passende Firmware spielt der Updater danach auf.',
+  "nothing changed: the mower's board couldn't be found for the firmware update": 'nichts geändert: Die Platine des Mähers war für die Firmware nicht zu finden',
   'In a terminal on the mower': 'In einem Terminal auf dem Mäher',
   'Firmware missing': 'Firmware fehlt',
   "The mower's board isn't responding.": 'Die Platine des Mähers antwortet nicht.',
@@ -310,7 +318,7 @@ const DE = {
   "What's built on OpenMower ({names}) is deleted with it and built again afterwards. If building fails, the mower can only mow again once it's built.":
     'Was auf OpenMower gebaut ist ({names}), wird mit gelöscht und danach neu gebaut. Scheitert der Bau, kann der Mäher erst wieder mähen, wenn es gebaut ist.',
   'Deleted and downloaded or built again: {tags}.': 'Gelöscht und neu geladen oder neu gebaut: {tags}.',
-  'Deleted for good: {tags}.': 'Für immer gelöscht: {tags}.',
+  'Deleted and no longer on the mower after the update: {tags}.': 'Gelöscht und nach dem Update nicht mehr auf dem Mäher: {tags}.',
   'Delete the old version and update': 'Alte Version löschen und aktualisieren',
   'Really delete it first?': 'Wirklich zuerst löschen?',
   "Deleting the old version first isn't possible here: {why}.": 'Die alte Version zuerst zu löschen, geht hier nicht: {why}.',
@@ -719,7 +727,7 @@ function notTaken(e, none) {
 // where a request without an answer is said: on the card it was tapped on
 function whereOf(query) {
   const [k, v] = query.split('=');
-  if ((k === 'now' || k === 'back' || k === 'nokeep' || k === 'both' || k === 'fw') && v) return v;
+  if ((k === 'now' || k === 'back' || k === 'nokeep' || k === 'both' || k === 'nokeep_both' || k === 'fw') && v) return v;
   if (k === 'data' && v) return wordOf(query).slice('data:'.length);
   if (k === 'self') return 'updater';
   if (k === 'switch') return 'os';
@@ -1069,6 +1077,7 @@ function result(p) {
       if (rest[0] === 'params') return warn(tr('not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'firmware') return warn(tr("nothing changed: this version isn't compatible with the firmware on the mower's board"));
       if (rest[0] === 'fw_none') return warn(tr('nothing changed: no matching firmware found'));
+      if (rest[0] === 'fw_board') return warn(tr("nothing changed: the mower's board couldn't be found for the firmware update"));
       if (rest[0] === 'fw_load') return warn(tr("nothing changed: the firmware couldn't be downloaded"));
       // (its card says it with what to do)
       if (rest[0] === 'fw') return null;
@@ -1181,14 +1190,16 @@ const STEP_DONE = {
 function stepsOf(id, step) {
   const p = ALL().find((x) => x.id === id) || {kind: 'image'};
   // (OpenMower with the board's firmware: after its download, and again on the way back)
+  const nokeep = id === 'openmower' && S('nokeep_fw') !== '';
   const back = id === 'openmower' && fwOld();
-  const steps = back ? [S('pending_openmower') ? 'back' : 'prepare', 'firmware', 'restart', 'wait']
+  const steps = back && nokeep ? ['back', 'download', 'extract', 'firmware', 'restart', 'wait']
+    : back ? [S('pending_openmower') ? 'back' : 'prepare', 'firmware', 'restart', 'wait']
     : askedSince('back:' + id) !== null || (step === 'back' && !stepBefore[id]) ? ['back', 'restart', 'wait']
     : askedSince('data:' + id) !== null || (step === 'data' && !stepBefore[id]) ? ['data', 'restart', 'wait']
       : id === 'updater' ? ['prepare', 'download', 'restart']
         : p.kind === 'build' || p.kind === 'local' ? ['prepare', 'build', 'restart', 'wait']
           : ['prepare', 'download', 'extract', 'restart', 'wait'];
-  if (id === 'openmower' && !back && (askedSince('both:' + id) !== null || S('openmower_fw_put'))) steps.splice(steps.indexOf('restart'), 0, 'firmware');
+  if (id === 'openmower' && !back && (askedSince('both:' + id) !== null || askedSince('nokeep_both:' + id) !== null || S('openmower_fw_put') || nokeep)) steps.splice(steps.indexOf('restart'), 0, 'firmware');
   if (step === 'data' && !steps.includes('data') && !steps.includes('back')) steps.push('back');
   if (!steps.includes(step)) steps.push(step);
   return steps;
@@ -1377,7 +1388,7 @@ function waiting(id) {
   return t !== null ? {step: 'prepare', since: t} : null;
 }
 // its update asked for on its own, with or without a copy
-const askedUpdate = (id) => [id === 'updater' ? 'self' : 'now:' + id, 'nokeep:' + id, 'both:' + id, 'fw:' + id].map(askedSince).find((t) => t !== null) ?? null;
+const askedUpdate = (id) => [id === 'updater' ? 'self' : 'now:' + id, 'nokeep:' + id, 'both:' + id, 'nokeep_both:' + id, 'fw:' + id].map(askedSince).find((t) => t !== null) ?? null;
 // its getting ready counted from the tap, not from when the updater got to it
 function fromTap(p) {
   if (p.step !== 'prepare') return p;
@@ -1447,11 +1458,13 @@ function actButton(p) {
   const a = avail(p.id);
   // (OpenMower left out for the firmware: again after openmower update-firmware. missing: its download again)
   const again = p.kind === 'openmower' && S('openmower_fw') ? 'Try again' : undefined;
-  const label = p.kind === 'openmower' && S('openmower_missing') ? 'Try again'
+  // (no room and deleting the old version offered above: not the one to go for)
+  const deletes = p.kind === 'openmower' && canDelete(p) && (a === 'yes' || a === 'switch');
+  const label = p.kind === 'openmower' && S('openmower_missing') ? 'Try again' : deletes ? 'Try again without deleting'
     : {yes: 'Update', switch: 'Switch', local: 'Replace with the official version', unknown: 'Update', '': 'Update', failed: again}[a];
   if (!label) return null;
   return h('div', {class: 'act'},
-    h('button', {class: 'control' + (a === 'yes' || a === 'switch' ? ' primary' : ''), 'data-key': 'now:' + p.id, disabled: busy() || !!before,
+    h('button', {class: 'control' + (!deletes && (a === 'yes' || a === 'switch') ? ' primary' : ''), 'data-key': 'now:' + p.id, disabled: busy() || !!before,
       onclick: () => ask(p.id === 'updater' ? 'self' : 'now=' + p.id)}, tr(label)));
 }
 // the version line of OpenMower's new version when it's another one, and openmower_both: "<the new firmware> <the one put
@@ -1466,19 +1479,22 @@ const firmwareFirst = () =>
 function bothOffer(p) {
   const [fw, old] = bothFw();
   if (!old) return firmwareFirst();
+  // (no room for both versions: the one that runs deleted first, offered too)
+  const deletes = canDelete(p);
   // (tried before: its last result is over it and says how that goes)
   return h('div', {class: 'offer'},
-    S(p.id) !== 'rolled_back both' && h('p', {class: 'text'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
+    !deletes && S(p.id) !== 'rolled_back both' && h('p', {class: 'text'}, tr("OpenMower {v} needs firmware {fw} on the mower's board. The updater can install both together. If that doesn't work, it goes back to the previous version and installs firmware {old}.",
       {v: newLine(), fw, old}).replace('  ', ' ')),
     h('ul', {class: 'heed'}, ['The mower has to be in the dock and ready.', "Don't turn it off during the update.", 'Test the emergency stop before you mow again.',
       "If you built the firmware on the board yourself, the updater can't restore it."].map((t) => h('li', null, tr(t)))),
-    h('div', {class: 'act'}, twoTaps('both:' + p.id, tr('Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id), true)),
+    S(p.id).startsWith('nospace') && nokeepOffer(p),
+    !asking(p.id) && h('div', {class: 'act'}, twoTaps('both:' + p.id, tr(deletes ? 'Try again without deleting' : 'Update OpenMower and firmware'), tr('Really update both?'), () => ask('both=' + p.id), !deletes)),
   );
 }
 const offersBoth = (p) => p.kind === 'openmower' && avail(p.id) === 'firmware' && bothFw().length > 1 && !fwLost() && !osParked(p);
 // the board's firmware: the one before going back on, and none on it once that failed too (openmower_fw_put "old <new>
-// <the one before>", with nothing pending)
-const fwOld = () => S('openmower_fw_put').startsWith('old ');
+// <the one before>", with nothing pending). without a copy nokeep_fw says what the board has meanwhile
+const fwOld = () => S('openmower_fw_put').startsWith('old ') || (S('nokeep_fw') !== '' && S('nokeep_openmower').startsWith('back '));
 const fwLost = () => S('openmower_fw_put') !== '' && S('pending_openmower') === '' && !running();
 // a command or a line to copy
 const toCopy = (key, text) => [h('pre', {class: 'log'}, text), h('div', {class: 'act'}, copyButton('copy:' + key, text))];
@@ -1499,8 +1515,9 @@ function lineChange() {
     {from: from === '-' ? tr('older') : from, to}));
 }
 const failedHere = (where) => failed && failedFor === where && h('p', {class: 'warn'}, failed);
+const canDelete = (p) => S(p.id).startsWith('nospace') && S(p.id + '_nokeep').startsWith('yes ');
 // OpenMower without room for both versions: deleting the one that runs first, offered under its nospace, with what goes
-// (openmower_nokeep "yes <MB> <parts> <tags back> <tags for good>"), or why not
+// (openmower_nokeep "yes <MB> <parts> <tags back> <tags for good> [<new firmware> <old>]"), or why not
 const NOKEEP_NOT = {
   prev: "the version that runs can't be downloaded again from its registry (built here, or no answer)",
   env: "OpenMower's .env names another version than the one that runs",
@@ -1511,7 +1528,7 @@ const commas = (x) => (x && x !== '-' ? x.split(',') : []);
 // (the updater counts in MiB)
 const mib = (x) => (/^\d+$/.test(x || '') ? size(Number(x) * 1048576) : '?');
 function nokeepOffer(p) {
-  const [ok, a, b, c, d] = S(p.id + '_nokeep').split(' ');
+  const [ok, a, b, c, d, fw, old] = S(p.id + '_nokeep').split(' ');
   const name = (id) => nameOf(PARTS().find((x) => x.id === id) || {id});
   if (ok === 'no') {
     const why = NOKEEP_NOT[a] ? tr(NOKEEP_NOT[a])
@@ -1525,13 +1542,15 @@ function nokeepOffer(p) {
   if (ok !== 'yes') return null;
   const names = commas(b).map(name);
   return [
-    h('p', {class: 'warn'}, tr("Both versions don't fit side by side. This way the version that runs is deleted first, then the new one downloaded ({size}). Until then the mower has no OpenMower and can't mow.",
-      {size: mib(a)})),
-    dim(tr("There's no way back on the mower itself: if the new one doesn't start, the updater downloads the old one again (that takes as long as the update and needs the internet).")),
+    old && dim(tr("This also updates the firmware on the mower's board to {fw}. Both firmware versions are downloaded before anything is deleted, and the new one is only installed once the new OpenMower is on the mower.", {fw: noV(fw)})),
+    warnBox(tr("Both versions don't fit side by side. This way the version that runs is deleted first, then the new one downloaded ({size}). Until then the mower has no OpenMower and can't mow.",
+      {size: mib(a)}),
+    old ? tr("If the update doesn't work, the updater downloads the old version again and installs firmware {old}. This needs internet, and the mower can't drive or mow until the old version is back.", {old: noV(old)})
+      : tr("There's no way back on the mower itself: if the new one doesn't start, the updater downloads the old one again (that takes as long as the update and needs the internet).")),
     names.length > 0 && dim(tr("What's built on OpenMower ({names}) is deleted with it and built again afterwards. If building fails, the mower can only mow again once it's built.", {names: names.join(', ')})),
     commas(c).length > 0 && dim(tr('Deleted and downloaded or built again: {tags}.', {tags: commas(c).join(', ')})),
-    commas(d).length > 0 && dim(tr('Deleted for good: {tags}.', {tags: commas(d).join(', ')})),
-    !asking(p.id) && h('div', {class: 'act'}, twoTaps('nokeep:' + p.id, tr('Delete the old version and update'), tr('Really delete it first?'), () => ask('nokeep=' + p.id))),
+    commas(d).length > 0 && dim(tr('Deleted and no longer on the mower after the update: {tags}.', {tags: commas(d).join(', ')})),
+    !asking(p.id) && h('div', {class: 'act'}, twoTaps('nokeep:' + p.id, tr(old ? 'Delete the old version and update both' : 'Delete the old version and update'), tr('Really delete it first?'), () => ask((old ? 'nokeep_both=' : 'nokeep=') + p.id))),
   ];
 }
 // OpenMower missing after its update without a copy: when it tries again, and both ways by hand (openmower_missing
@@ -1549,6 +1568,7 @@ function missing() {
     // (on the way back the new one can't be had or didn't run)
     ...(way === 'new' ? by('new', 'By hand in a terminal on the mower, the new version:', 'docker pull ' + target + start(target)) : []),
     ...by('back', way === 'new' ? 'or the version before:' : 'By hand in a terminal on the mower, the version before:', 'docker pull ' + prev + ' && docker tag ' + prev + ' ' + ref + start(ref)),
+    S('nokeep_fw') !== '' && dim(tr('The updater installs the matching firmware afterwards.')),
   ];
 }
 
