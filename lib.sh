@@ -11,7 +11,7 @@ L=mowbite.update
 label() {
   local v
   # (docker says an empty line for one that isn't there)
-  if v=$(docker inspect -f "{{index .Config.Labels \"com.docker.compose.$2\"}}" "$1" 2>/dev/null); then echo "$v"; else gone_label "$1" "$2"; fi
+  if v=$(docker container inspect -f "{{index .Config.Labels \"com.docker.compose.$2\"}}" "$1" 2>/dev/null); then echo "$v"; else gone_label "$1" "$2"; fi
 }
 # a container's compose labels in one go: project|folder|compose files|env files
 COMPOSE_LABELS='{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}|{{index .Config.Labels "com.docker.compose.project.environment_file"}}'
@@ -36,8 +36,9 @@ gone_label() {
   echo "$l" | cut -d' ' -f4 | cut -d'|' -f"$n"
 }
 # a container's own setting for the updater (mowbite.update.<key>)
-own() { docker inspect -f "{{index .Config.Labels \"$L.$2\"}}" "$1" 2>/dev/null; }
-exists() { docker inspect "$1" > /dev/null 2>&1; }
+own() { docker container inspect -f "{{index .Config.Labels \"$L.$2\"}}" "$1" 2>/dev/null; }
+# (container inspect: docker inspect takes an image of that name when the container is gone, as the planner's :latest)
+exists() { docker container inspect "$1" > /dev/null 2>&1; }
 
 # itself: by its name in compose.yaml, else by its id as its own mounts show it (on the host's network its hostname is the
 # host's)
@@ -49,7 +50,7 @@ if [ -n "$REQUEST_METHOD" ] && [ -z "$STATE_DIR" ] && [ -s /tmp/updater-state ];
   read -r STATE < /tmp/updater-state
 else
   # (found by its id: then by its name, which stays when compose makes it anew)
-  exists "$ME" || ME=$(docker inspect -f '{{.Name}}' "$(sed -n 's|.*/containers/\([0-9a-f]\{64\}\)/.*|\1|p' /proc/self/mountinfo 2>/dev/null | head -n1)" 2>/dev/null | sed 's|^/||')
+  exists "$ME" || ME=$(docker container inspect -f '{{.Name}}' "$(sed -n 's|.*/containers/\([0-9a-f]\{64\}\)/.*|\1|p' /proc/self/mountinfo 2>/dev/null | head -n1)" 2>/dev/null | sed 's|^/||')
   STATE=${STATE_DIR:-$(label "$ME" project.working_dir)/.updater}
 fi
 CONF=$STATE/conf
@@ -104,7 +105,7 @@ get() { sed -n "s/^$1 //p" "$STATUS" 2>/dev/null | head -n1; }
 stack_of() {
   local l
   # (docker says an empty line for one that isn't there)
-  l=$(docker inspect -f "$COMPOSE_LABELS" "$1" 2>/dev/null) || l=$(gone_of "$1" | cut -d' ' -f4)
+  l=$(docker container inspect -f "$COMPOSE_LABELS" "$1" 2>/dev/null) || l=$(gone_of "$1" | cut -d' ' -f4)
   echo "$l"
 }
 # compose in a container's stack, within $1 seconds: all its compose files and env files, from its folder

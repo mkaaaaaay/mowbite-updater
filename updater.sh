@@ -148,7 +148,7 @@ heard() {
 held_why() { [ -n "$ANYWAY" ] || om_held; }
 # container $1 is there and doesn't run
 is_off() {
-  case $(docker inspect -f '{{.State.Status}}' "$1" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
+  case $(docker container inspect -f '{{.State.Status}}' "$1" 2> /dev/null) in exited | created | dead | restarting) return 0 ;; esac
   return 1
 }
 om_stopped() { is_off "$OM"; }
@@ -355,10 +355,10 @@ fw_blocked() {
 
 # --- containers and images ---
 
-image_of() { docker inspect -f '{{.Image}}' "$1" 2>/dev/null; }
+image_of() { docker container inspect -f '{{.Image}}' "$1" 2>/dev/null; }
 ref_of() {
   local r
-  if r=$(docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null); then echo "$r"; else gone_of "$1" | cut -d' ' -f2; fi
+  if r=$(docker container inspect -f '{{.Config.Image}}' "$1" 2>/dev/null); then echo "$r"; else gone_of "$1" | cut -d' ' -f2; fi
 }
 id_of() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
 # an image's bytes on disk as docker lists them (-a: one without a tag too), 0 when it isn't there. (inspect's Size is
@@ -369,7 +369,7 @@ image_bytes() {
   docker image ls -a --no-trunc --format '{{.ID}} {{.Size}}' 2>/dev/null | awk -v i="$i" "$bytes_awk"'$1 == i {print bytes($2); f = 1; exit} END {if (!f) print 0}'
 }
 # (a container waiting for its next restart counts as running for docker, not here)
-running() { [ "$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" = running ]; }
+running() { [ "$(docker container inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" = running ]; }
 day_of() { docker image inspect -f '{{.Created}}' "$1" 2>/dev/null | cut -c1-10; }
 # the commit an image was built from, as its labels say (ci's images have it), first 7
 rev_of() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null | cut -c1-7; }
@@ -463,7 +463,7 @@ kind_of() {
 # started from a compose file), for its page to say why it's missing
 away() { running "$1" && printf ' %s@%s' "$1" "$(label "$1" project.working_dir | grep . || echo -)"; }
 # the folders it reaches, as mounted into it (the stacks' folder, by default /opt/stacks)
-reach() { docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$ME" 2>/dev/null | tr ' ' '\n' | grep -vE '^(/var/run/docker\.sock|/etc/localtime|/host/.*|)$' | tr '\n' ' '; }
+reach() { docker container inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$ME" 2>/dev/null | tr ' ' '\n' | grep -vE '^(/var/run/docker\.sock|/etc/localtime|/host/.*|)$' | tr '\n' ' '; }
 find_parts() {
   local out="" c x id far="" picked cand mine
   # (itself, also by its image: under another name it isn't an app to update from inside)
@@ -528,7 +528,7 @@ find_parts() {
     status "${id}_name" "$(own "$c" name | tr -d '\n' | cut -c1-40 | grep . || echo "$c")"
     if [ "$(own "$c" gate)" = none ]; then status "${id}_gate" none; else status "${id}_gate" mower; fi
     # (picked, not labelled: it can be taken out on its page again)
-    case $picked in *" $c "*) [ "$(docker inspect -f "{{index .Config.Labels \"$L\"}}" "$c" 2>/dev/null)" = on ] || status "${id}_picked" yes ;; *) status "${id}_picked" ;; esac
+    case $picked in *" $c "*) [ "$(docker container inspect -f "{{index .Config.Labels \"$L\"}}" "$c" 2>/dev/null)" = on ] || status "${id}_picked" yes ;; *) status "${id}_picked" ;; esac
   done
   # what can be picked: the other running containers of the stacks it reaches, not the mqtt broker (it tells whether the
   # mower is idle in its dock)
@@ -579,7 +579,7 @@ check_of() {
   planner) echo "log:MowBite Planner answers" && return ;;
   xtechapp) echo "http::3000/" && return ;;
   esac
-  v=$(docker inspect -f '{{if .Config.Healthcheck}}{{index .Config.Healthcheck.Test 0}}{{end}}' "$c" 2>/dev/null)
+  v=$(docker container inspect -f '{{if .Config.Healthcheck}}{{index .Config.Healthcheck.Test 0}}{{end}}' "$c" 2>/dev/null)
   [ -n "$v" ] && [ "$v" != NONE ] && echo health && return
   echo up
 }
@@ -587,10 +587,10 @@ check_of() {
 url_of() {
   case $2 in
   :*)
-    if [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$1" 2>/dev/null)" = host ]; then
+    if [ "$(docker container inspect -f '{{.HostConfig.NetworkMode}}' "$1" 2>/dev/null)" = host ]; then
       echo "http://127.0.0.1$2"
     else
-      ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" 2>/dev/null | awk '{print $1}')
+      ip=$(docker container inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" 2>/dev/null | awk '{print $1}')
       # (no address of its own: nothing to ask, the check fails)
       [ -n "$ip" ] && echo "http://$ip$2"
     fi
@@ -708,7 +708,7 @@ backs() {
 drop_tag() {
   local r
   r=$(printf '%s\n' "$1" | awk '{sub(/^docker\.io\/library\//, ""); sub(/^docker\.io\//, ""); n = split($0, p, "/"); if (!index(p[n], ":")) $0 = $0 ":latest"; print}')
-  case " $(compose_refs | tr '\n' ' ') $(docker ps -aq | xargs -r timeout $T_UP docker inspect -f '{{.Config.Image}}' 2>/dev/null | tr '\n' ' ') " in
+  case " $(compose_refs | tr '\n' ' ') $(docker ps -aq | xargs -r timeout $T_UP docker container inspect -f '{{.Config.Image}}' 2>/dev/null | tr '\n' ' ') " in
   *" $1 "* | *" $r "*) return 0 ;;
   esac
   docker rmi "$1" > /dev/null 2>&1 && log "removed $1, nothing uses it any more"
@@ -720,7 +720,7 @@ drop_tag() {
 KEEP_DATA=2
 ROOM_DATA=100
 # what a part mounts at $2: a volume's name or the host's path
-mounts() { docker inspect -f '{{range .Mounts}}{{.Type}}|{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}|{{.Destination}}|{{.RW}}{{println}}{{end}}' "$1" 2> /dev/null; }
+mounts() { docker container inspect -f '{{range .Mounts}}{{.Type}}|{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}|{{.Destination}}|{{.RW}}{{println}}{{end}}' "$1" 2> /dev/null; }
 mount_at() { mounts "$1" | awk -F'|' -v d="$2" -v p="$3" '$3 == d && $2 != "" {print $2 "|" p; exit}'; }
 # the data of part $1, "<what to mount>|<path in it>" a line: OpenMower its map and mower_params.yaml, MowBite its /data
 data_of() {
@@ -1135,11 +1135,11 @@ seen() {
         case $(mower) in 1 | "0 "[A-Z]*) ok=$((ok + 1)) ;; *) ok=0 ;; esac
         [ -z "$board" ] || board_on || ok=0
         ;;
-      log:*) docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$c")" "$c" 2>&1 | grep -qF -- "${how#log:}" && return 0 ;;
+      log:*) docker logs --since "$(docker container inspect -f '{{.State.StartedAt}}' "$c")" "$c" 2>&1 | grep -qF -- "${how#log:}" && return 0 ;;
       http:*) wget -q -T 5 -O /dev/null "$(url_of "$c" "${how#http:}")" 2> /dev/null && return 0 ;;
-      health) [ "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" = healthy ] && return 0 ;;
+      health) [ "$(docker container inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)" = healthy ] && return 0 ;;
       up)
-        s=$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$c")
+        s=$(docker container inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$c")
         if [ "$s" = "$started" ]; then ok=$((ok + 1)); else started=$s; ok=0; fi
         [ $ok -ge 3 ] && return 0
         ;;
@@ -1998,7 +1998,7 @@ rebuild_on_om() {
 
 # --- the planner first: with OM_PLANNER=external OpenMower doesn't come up without it ---
 
-om_external() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$OM" 2> /dev/null | grep -qx 'OM_PLANNER=external'; }
+om_external() { docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$OM" 2> /dev/null | grep -qx 'OM_PLANNER=external'; }
 # OPENMOWER_VERSION in the .env of build $1's stack set from base $3 to the tag of $2, checked by the base it's built on
 # then (put back when it didn't take). without a .env one is made with the tag of $3
 set_build_om() {
@@ -2499,7 +2499,7 @@ holders_of() {
 }
 # the containers on any of the images $1, there or stopped
 boxes_on() {
-  docker ps -aq --no-trunc 2>/dev/null | xargs -r timeout $T_UP docker inspect -f '{{.Image}} {{.Name}}' 2>/dev/null |
+  docker ps -aq --no-trunc 2>/dev/null | xargs -r timeout $T_UP docker container inspect -f '{{.Image}} {{.Name}}' 2>/dev/null |
     awk -v h=" $(printf '%s' "$1" | tr '\n' ' ') " 'index(h, " " $1 " ") {sub(/^\//, "", $2); print $2}'
 }
 # what a build on OpenMower's image is built from again once that's back, "<commit> <name> <how>": github's newest, else
@@ -2514,8 +2514,8 @@ rebuild_want() {
 gone_note() {
   local c ref st l s
   c=$(box "$1")
-  ref=$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null) && st=$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null) &&
-    l=$(docker inspect -f "$COMPOSE_LABELS" "$c" 2>/dev/null) && s=$(service "$c") || return 1
+  ref=$(docker container inspect -f '{{.Config.Image}}' "$c" 2>/dev/null) && st=$(docker container inspect -f '{{.State.Status}}' "$c" 2>/dev/null) &&
+    l=$(docker container inspect -f "$COMPOSE_LABELS" "$c" 2>/dev/null) && s=$(service "$c") || return 1
   [ -n "$ref" ] && [ -n "$s" ] && [ -n "${l%%|*}" ] || return 1
   [ "$st" = running ] || st=stopped
   # (stopped for MowBite OS: as it was before)
@@ -3754,7 +3754,7 @@ os_stop() {
   list=$(get os_ran)
   if [ -z "$list" ]; then
     for c in $(os_boxes); do
-      list="$list $c:$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c" 2> /dev/null | grep . || echo no):$(running "$c" && echo running || echo stopped)"
+      list="$list $c:$(docker container inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c" 2> /dev/null | grep . || echo no):$(running "$c" && echo running || echo stopped)"
     done
     # shellcheck disable=SC2086
     status os_ran $list
@@ -3877,11 +3877,11 @@ os_seen() {
     progress os wait
     c=$(os_box os)
     [ -n "$c" ] && [ "$(image_of "$c")" = "$img" ] && running "$c" || continue
-    if { docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$c"; docker logs --tail 200 "$c"; } 2>&1 | grep -q MOWBITE_OS_HALT; then
+    if { docker container inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Output}}{{end}}{{end}}' "$c"; docker logs --tail 200 "$c"; } 2>&1 | grep -q MOWBITE_OS_HALT; then
       os_why=halt
       return 1
     fi
-    h=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$c" 2> /dev/null)
+    h=$(docker container inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$c" 2> /dev/null)
     [ "$h" != unhealthy ] || { os_why=health; return 1; }
     [ "$h" = healthy ] || { os_why=health; continue; }
     [ -n "$info" ] || { os_info && info=1; } || { os_why=info; continue; }
@@ -4599,7 +4599,7 @@ build() {
     back=
     log "$p: removed with OpenMower's version before, building ($2)"
   else
-    case $(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null) in exited | created | dead) stopped=1 ;; esac
+    case $(docker container inspect -f '{{.State.Status}}' "$c" 2>/dev/null) in exited | created | dead) stopped=1 ;; esac
     before=$(image_of "$c")
     ran=$before
     # an image that ran and isn't there any more (built again with the same content, its tag went on and docker dropped
@@ -4931,7 +4931,7 @@ function field(k,    v) {
   return v
 }'
 # the images the containers run on, there and stopped
-images_used() { docker ps -aq | xargs -r timeout $T_UP docker inspect -f '{{.Image}}' 2>/dev/null | tr '\n' ' '; }
+images_used() { docker ps -aq | xargs -r timeout $T_UP docker container inspect -f '{{.Image}}' 2>/dev/null | tr '\n' ' '; }
 # one line per image: img <id> <bytes> <its tags, comma separated, or -> <kind>, then: cache <bytes> (what clearing it
 # frees: the entries no image shares). the way back of a part not seen running yet isn't listed. the part that doesn't
 # run as os_spare and om_spare say (os, openmower)
@@ -5050,7 +5050,7 @@ look_boxes() {
   root=$(stacks_root)
   out=$(mktemp "$STATE/containers.XXXXXX") || return 0
   # shellcheck disable=SC2046
-  docker inspect -f '{{.Name}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.State.Status}}|{{.State.StartedAt}}|{{.RestartCount}}|{{.Config.Image}}' $(docker ps -aq) 2> /dev/null |
+  docker container inspect -f '{{.Name}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.State.Status}}|{{.State.StartedAt}}|{{.RestartCount}}|{{.Config.Image}}' $(docker ps -aq) 2> /dev/null |
     awk -F'|' -v root="$root/" '
       index($2, root) == 1 && $3 != "" {
         n = $1; sub(/^\//, "", n)
@@ -5064,7 +5064,7 @@ is_box() { [ "$1" != "$ME" ] && [ "$1" != "$SELF" ] && cut -d' ' -f1 "$STATE/con
 # what a log mustn't show of a container: the values of its settings that look like access (passwords, tokens, keys,
 # users), its own mqtt password, and OpenMower's ntrip access from mower_params.yaml. a value a line, only kept in memory
 secrets() {
-  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2> /dev/null |
+  docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2> /dev/null |
     awk -F= 'toupper($1) ~ /PASS|SECRET|TOKEN|KEY|AUTH|USER|NTRIP|CRED/ { sub(/^[^=]*=/, ""); if (length($0) >= 3) print }'
   [ -n "${MQTT_PASSWORD:-}" ] && printf '%s\n' "$MQTT_PASSWORD"
   [ "$1" = "$OM" ] && calib_run read ntrip_client/username ntrip_client/password ntrip_client/user 2> /dev/null |

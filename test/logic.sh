@@ -48,14 +48,18 @@ start() { n=$(($(cat $F/n 2> /dev/null || echo 0) + 1)) && echo $n > $F/n && ech
 # (an image's id short too, without sha256:)
 id_of() { awk -v r="$1" '$1 == r || $2 == r || $2 == "sha256:" r {print $2; exit}' $F/refs; }
 img() { id_of "$1" | grep . || awk -v i="$1" '$1 == i {print i; exit}' $F/layers 2> /dev/null; }
+# (inspect alone takes an image of the name too when there's no such container)
+only=
+[ "$1" != container ] || { only=1 && shift; }
+as_image() { [ -z "$only" ] && grep -q "^$1:latest " $F/refs; }
 case $1 in
 inspect)
   shift
-  [ "$1" = -f ] || { [ -d "$F/c/$1" ]; exit; }
+  [ "$1" = -f ] || { [ -d "$F/c/$1" ] || as_image "$1"; exit; }
   fmt=$2
   shift 2
   for n in "$@"; do
-    [ -d "$F/c/$n" ] || { echo; exit 1; }
+    [ -d "$F/c/$n" ] || { echo && as_image "$n" && continue; exit 1; }
     case $fmt in
     '{{.Image}} {{.Name}}') echo "$(c "$n" image) /$n" ;;
     *Mounts*) c "$n" mounts ;;
@@ -1399,6 +1403,8 @@ pull_image() {
 compose() {
   local c="$2" r n
   shift 2
+  # (without its folder and files it has nothing to go by)
+  case $(stack_of "$c") in "proj|/"*) ;; *) return 1 ;; esac
   echo "compose $c $*" >> /fake/calls
   case " $* " in
   *" rm "*)
@@ -2261,6 +2267,19 @@ for w in "running|" "running|MOWBITE_WORKERS=2\nOPENMOWER_VERSION=\"edge\"\n" "e
   case "$(both_env)" in 'latest OPENMOWER_VERSION="latest"|' | 'latest MOWBITE_WORKERS=2|OPENMOWER_VERSION="latest"|') ;; *) bad "another tag (${w%%|*}): $(both_env)" ;; esac
   [ "$(cat /fake/c/pl/status)" = "$(echo "${w%%|*}" | sed 's/exited/created/')" ] || bad "another tag: the planner ${w%%|*} before, now $(cat /fake/c/pl/status)"
 done
+# (its image named like its container)
+nk_fresh
+: > /fake/external
+echo 'openmower latest' > "$CONF"
+sed -i 's|^r/pl:edge |pl:edge |' /fake/refs
+echo pl:edge > /fake/c/pl/ref
+(
+  named_of() { if [ "$1" = pl ]; then echo "pl:$(plv)"; else echo "r/om:$(om_version)"; fi; }
+  nokeep
+  [ "$(get openmower | cut -d' ' -f1,3)" = "updated latest" ] && [ "$(get planner | cut -d' ' -f1)" = updated ] && [ "$(id pl)" = sha256:b1 ] && [ "$(ref_of pl)" = pl:latest ] && running pl && no_rest ||
+    bad "another tag, the planner's image named like its container: $(get openmower), $(get planner), runs $(id om) $(id pl)"
+  exit "$fails"
+) || fails=$?
 # (it doesn't run: both back on the one before. nothing deleted: nothing written)
 nk_fresh
 : > /fake/external
@@ -3293,6 +3312,7 @@ os_compose() {
 # stack's files out of the image, the export. the rest as before (xargs runs the script)
 # shellcheck disable=SC2032
 docker() {
+  [ "$1" != container ] || shift
   local c a p='' s='' q='' o='' f='' img=''
   case $1 in
   ps)

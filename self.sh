@@ -10,7 +10,7 @@ new=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)
 [ -n "$new" ] && docker image inspect "$old" > /dev/null 2>&1 || exit 1
 svc=$(label "$ME" service)
 # (its start so far: the new one is another start, whatever the clock does meanwhile)
-was=$(docker inspect -f '{{.State.StartedAt}}' "$ME" 2>/dev/null)
+was=$(docker container inspect -f '{{.State.StartedAt}}' "$ME" 2>/dev/null)
 
 # (its stack as it is now: while compose makes it anew there's no container to ask)
 stack=$(stack_of "$ME")
@@ -32,7 +32,7 @@ fi
 answers() {
   timeout 20 docker exec "$ME" sh -c 'wget -q -T 5 -O - "http://127.0.0.1:${PORT:-8083}/cgi-bin/updater"' 2> /dev/null | grep -qF "\"started\":\"$1 $new\""
 }
-state() { docker inspect -f '{{.State.Running}} {{.State.StartedAt}}' "$ME" 2>/dev/null; }
+state() { docker container inspect -f '{{.State.Running}} {{.State.StartedAt}}' "$ME" 2>/dev/null; }
 end=$(($(up) + 180))
 while [ "$(up)" -lt "$end" ]; do
   sleep 5
