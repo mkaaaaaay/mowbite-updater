@@ -161,9 +161,10 @@ cleanup() {
   [ -z "${MBT_WORK:-}" ] && rm -rf "$WORK"
 }
 
-# a test image <repo>:<tag> in the registry: run (says ready and stays, with /start for a planner built on it), crash
-# (ends at once), nostart (can't be started), bare (stays, nothing for a planner), mowbite (says its version $4), raise
-# and touch (MowBite that changes a file in /data and doesn't answer, raise its schema too).
+# a test image <repo>:<tag> in the registry: run (says ready and stays, with /start for a planner built on it), ends (the
+# same, but it ends at once), crash (ends at once, nothing for a planner), nostart (can't be started), bare (stays,
+# nothing for a planner), mowbite (says its version $4), raise and touch (MowBite that changes a file in /data and
+# doesn't answer, raise its schema too).
 # OpenMower's with a rostopic that gives its emergency's reason from the file state/reason-<tag> and a rosparam that gives
 # the board's services as up to 1.5, what loads its map with the word mowable, mower_logic's parameters from state/mower_logic.yaml and xbot_monitoring's from state/xbot.yaml (none with
 # state/xbot-fail), and its sounds de and en
@@ -186,7 +187,10 @@ img() {
     if [ "$1" = om ]; then echo 'FROM busybox:1.37-uclibc'; else echo 'FROM busybox:1.37-musl'; fi
     echo "LABEL mbt.run=$P mbt.version=$1:$2"
     case $3 in
-    run) printf 'RUN printf "#!/bin/sh\\necho ready\\necho MowBite Planner answers\\nexec sleep 100000\\n" > /start && chmod 755 /start\nCMD ["/start"]\n' ;;
+    run | ends)
+      printf 'RUN printf "#!/bin/sh\\necho ready\\necho MowBite Planner answers\\nexec sleep 100000\\n" > /start && chmod 755 /start\n'
+      if [ "$3" = run ]; then echo 'CMD ["/start"]'; else echo 'CMD ["sh", "-c", "exit 1"]'; fi
+      ;;
     crash) echo 'CMD ["sh", "-c", "exit 1"]' ;;
     nostart) echo 'CMD ["/nothing"]' ;;
     bare) echo 'CMD ["sleep", "100000"]' ;;
@@ -320,8 +324,8 @@ move updater latest a
 REL=$(curl -sI -m 15 https://github.com/mkaaaaaay/mowbite/releases/latest | tr -d '\r' |
   sed -n 's|^[Ll]ocation: .*/releases/tag/v\{0,1\}\([^[:space:]?]*\).*|\1|p' | tail -n1)
 for v in v1 v2 v3 v4 v5 dl a3old a3new a3n1 a3n2; do img app "$v" run || bad "app:$v doesn't build"; done
-for v in o1 o2 o3 o4 o6 o7 o8 o9 n1; do img om "$v" run || bad "om:$v doesn't build"; done
-img app broken crash && img om ox nostart && img om o5 bare && img mowbite m1 mowbite 9.0.0-beta.1 || bad "a test image doesn't build"
+for v in o1 o2 o3 o4 o6 o7 o8 o9 n1 n2; do img om "$v" run || bad "om:$v doesn't build"; done
+img app broken crash && img om n3 ends && img om ox nostart && img om o5 bare && img mowbite m1 mowbite 9.0.0-beta.1 || bad "a test image doesn't build"
 img mowbite m2 mowbite 9.0.0-beta.2 && img mowbite m3 raise && img mowbite m4 touch || bad "a test image of MowBite doesn't build"
 # (made a second later than all before them: the first of another version line)
 sleep 1
@@ -329,11 +333,15 @@ img om f1 run && img om f2 run || bad "om:f1 or f2 doesn't build"
 [ $fails -eq 0 ] || exit 1
 O6=$(id_of "$REG/$P-om:o6")
 N1=$(id_of "$REG/$P-om:n1")
+N2=$(id_of "$REG/$P-om:n2")
+N3=$(id_of "$REG/$P-om:n3")
 forget app:dl
 forget om:o6
 forget om:o8
 forget om:o9
 forget om:n1
+forget om:n2
+forget om:n3
 publish v1
 move app 9.9.9 v2
 move app 0.0.1 a3old
@@ -1241,6 +1249,48 @@ until_true "int(s.get('checked', 0)) >= int(s.get('started', '0').split(' ')[0])
   bad "the planner on $(val "s.get('planner_base_id')")"
 [ "$(envv)" = '"edge"' ] && [ "$(cat "$WORK/ros/map.json")" = '{"areas":["front"]}' ] && [ "$(newest_of openmower)" != "$O2" ] &&
   ok "its .env and map as they were, its data kept before" || bad "its .env $(envv), map $(cat "$WORK/ros/map.json"), kept $(newest_of openmower)"
+
+say "OpenMower without a copy, with the board's firmware"
+# (the board made up: what's sent to it is noted, with whether OpenMower's container, the new version and the one before
+# are on the mower then. <new firmware> <the one before> <the new version> <the one before> <what to do>)
+with_fw() {
+  nokeep "FW_BOOT=$P-board:1 mbt_fw='$1 $2' mbt_new=$3 mbt_old=$4"'
+    om_other_fw() { :; }
+    fw_pick() { echo "$mbt_fw"; }
+    fw_load() {
+      mkdir -p "$STATE/fw"
+      for t; do echo "$t" > "$STATE/fw/$t.bin"; done
+      docker tag busybox:1.37-musl "$FW_BOOT"
+    }
+    mbt_here() { docker "$@" > /dev/null 2>&1 && echo yes || echo no; }
+    fw_tool() {
+      case "$*" in *" upload "*) ;; *) return 0 ;; esac
+      echo "$(cat "$STATE/fw/${*##*/}") $(mbt_here inspect "$OM") $(mbt_here image inspect "$mbt_new") $(mbt_here image inspect "$mbt_old")" >> "$STATE/board"
+      echo "Sent SHA256"
+    }
+    MANUAL=1 BOTH=1
+    '"$5"
+}
+# (what came of it, what's left of it, what the board got)
+came='echo "$(get openmower | cut -d" " -f1,2)|$(grep -c "^gone_\|^nokeep_\|^openmower_missing\|^openmower_fw_put" "$STATUS")$(ls -d "$STATE/fw" 2> /dev/null)$(docker images -q "$FW_BOOT")|$(tr "\n" , < "$STATE/board")"; rm -f "$STATE/board"'
+move om edge n2
+docker stop -t 5 "$P-updater" > /dev/null
+# (its voltage: that it runs)
+docker exec -d "$P-broker" mosquitto_pub -h 127.0.0.1 -t sensors/om_v_battery/data -m 28.5 --repeat 100000 --repeat-delay 2
+r=$(with_fw v2.0.0 v1.0.0 "$N2" "$N1" 'WHY=request; update_part openmower; echo "$(get openmower | cut -d" " -f1)|$(get openmower_nokeep | awk "{print \$1, \$(NF - 1), \$NF}")|$(ls "$STATE/board" 2> /dev/null)"' | tail -n1)
+[ "$r" = "nospace|yes v2.0.0 v1.0.0|" ] && runs_on "$P-om" "$N1" && ok "offered with both firmwares, nothing changed" || bad "offered: $r"
+r=$(with_fw v2.0.0 v1.0.0 "$N2" "$N1" "NOKEEP=1 WHY=nokeep; update_part openmower; $came" | tail -n1)
+case $r in "updated "*"|0|v2.0.0 no yes no,") runs_on "$P-om" "$N2" ;; *) false ;; esac && [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] &&
+  ok "its firmware put on once, with the new version there and the one before gone" || bad "with the firmware: $r"
+move om edge n3
+r=$(with_fw v3.0.0 v2.0.0 "$N3" "$N2" "NOKEEP=1 WHY=nokeep; update_part openmower; $came" | tail -n1)
+[ "$r" = "rolled_back both|0|v3.0.0 no yes no,v2.0.0 no no yes," ] && runs_on "$P-om" "$N2" && [ "$(docker inspect -f '{{.State.Running}}' "$P-planner")" = true ] &&
+  ok "one that doesn't run: the version before downloaded again, its firmware put on again" || bad "back with the firmware: $r"
+docker exec "$P-broker" pkill mosquitto_pub
+t0=$(date +%s)
+docker start "$P-updater" > /dev/null
+until_true "int(s.get('checked', 0)) >= $t0 and not s.get('looking')" 180 && [ "$(val "s.get('planner_base_id')")" = "$N2" ] && [ "$(envv)" = '"edge"' ] &&
+  ok "the updater on again, the planner on that version, its .env as it was" || bad "after it: the planner on $(val "s.get('planner_base_id')"), its .env $(envv)"
 
 say "the night"
 move om edge o7
