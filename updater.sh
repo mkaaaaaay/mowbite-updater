@@ -1271,6 +1271,7 @@ settle() {
       else
         outcome "$p" updated "$(now)"
       fi
+      runs_now "$p"
       if [ "$p" = openmower ]; then
         status openmower_fw_check
         status openmower_fw
@@ -1322,11 +1323,18 @@ older() {
     }'
 }
 
+# the version of part $1 that runs, as its card says it ($2 when it's known): at each look and right after an update or
+# a way back
+runs_now() {
+  local v="${2:-}"
+  [ -n "$v" ] || case $(kind "$1") in build) v=$(built_of "$1") ;; *) v=$(version_of "$1") ;; esac
+  status "$1_running" "${v:-?}" "$(day_of "$(image_of "$(box "$1")")")"
+}
 check_image() {
   local c repo target st
   c=$(box "$1")
   repo=$(repo_of "$(ref_of "$c")")
-  status "$1_running" "$(version_of "$1")" "$(day_of "$(image_of "$c")")"
+  runs_now "$1"
   if [ -n "$(stable_source "$1")" ]; then
     st=$(stable_tag "$1")
     if [ -n "$st" ]; then status "$1_stable" yes; else status "$1_stable" no; fi
@@ -1514,6 +1522,7 @@ update_image() {
     keep_change "$p"
     status "pending_$p"
     outcome "$p" updated "$(now)" "$v"
+    runs_now "$p" "$v"
     status "${p}_available" no "$target"
     [ "$target" = "$current" ] || drop_tag "$current"
     return 0
@@ -1535,7 +1544,7 @@ leave_out() {
 # back to the version before, by hand: the newest rollback tag on another image, under the tag that runs now. what ran
 # is kept the same way and left out of the automatic updates. it comes back when the one before doesn't answer
 back_image() {
-  local p="$1" c current repo before to now_back failed
+  local p="$1" c current repo before to now_back failed v
   c=$(box "$p")
   current=$(ref_of "$c")
   repo=$(repo_of "$current")
@@ -1550,7 +1559,9 @@ back_image() {
   docker tag "$repo:$to" "$current"
   if restart "$p" "$(id_of "$repo:$to")"; then
     docker rmi "$repo:$to" > /dev/null 2>&1
-    outcome "$p" back "$(now)" "$(version_of "$p")"
+    v=$(version_of "$p")
+    outcome "$p" back "$(now)" "$v"
+    runs_now "$p" "$v"
     return 0
   fi
   log "$p: the version before didn't answer, again the one that ran"
@@ -1922,7 +1933,7 @@ check_openmower() {
     if gone "$OM"; then
       status openmower_running missing
     else
-      status openmower_running "$(ref_of "$OM" | sed 's/.*://')" "$(day_of "$(image_of "$OM")")"
+      runs_now openmower
     fi
     status openmower_available yes "$(get nokeep_openmower | cut -d' ' -f2)"
     status openmower_back no
@@ -1932,7 +1943,7 @@ check_openmower() {
     return
   fi
   cur=$(ref_of "$OM")
-  status openmower_running "${cur##*:}" "$(day_of "$(image_of "$OM")")"
+  runs_now openmower
   status openmower_env "$(om_version)"
   available openmower "$OM" "$(repo_of "$cur"):$(om_channel)"
   # (a newer version came meanwhile: the one left out for the firmware isn't to be tried again)
@@ -2202,8 +2213,8 @@ update_openmower() {
     outcome openmower error schedule "$at"
     return 2
   fi
-  # not by itself while OpenMower on automatic is paused: the restart would end that, it would set off. asked again last
-  # before the restart. nothing to wait for in the dock: once the pause ends it leaves it
+  # not while its restart would end OpenMower's pause, unless who asked knows (held_why): it would set off. asked again
+  # last before the restart. nothing to wait for in the dock: once the pause ends it leaves it
   ph=$(held_why)
   if [ -n "$ph" ]; then
     log "openmower: it could set off after its restart ($ph), it stays as it is"
@@ -2343,6 +2354,7 @@ update_openmower() {
     [ -z "$both" ] || prev=
     status openmower_prev ${prev:+"$prev"}
     outcome openmower updated "$(now)" "$want" ${both:+"${both% *}"}
+    runs_now openmower
     status openmower_available no "$target"
     [ "$target" = "$ref" ] || drop_tag "$ref"
     # (the schedule held until the builds made first are seen on it or back, and those built on it after are done)
@@ -2427,6 +2439,7 @@ back_openmower() {
     docker rmi "$back" > /dev/null 2>&1
     status openmower_prev
     outcome openmower back "$(now)" "${ref##*:}"
+    runs_now openmower
     rebuild_on_om "$ref" new
     return 0
   fi
@@ -2552,7 +2565,10 @@ drop_image() {
 nokeep_off() {
   local p
   [ -z "${1:-}" ] || for p in $(noted); do status "gone_$p"; done
-  exists "$OM" && status gone_openmower
+  if exists "$OM"; then
+    status gone_openmower
+    runs_now openmower
+  fi
   status nokeep_openmower
   # (its firmwares go too, unless one still has to go on by hand)
   status nokeep_fw
@@ -2727,7 +2743,6 @@ nokeep_go() {
   fi
   if [ "$way" = back ]; then pull=$prev tag=$ref; else pull=$target tag=$target; fi
   if exists "$OM"; then
-    # (no broker while its container doesn't run: none to hold the schedule on, and nothing drives the mower)
     [ -n "$held" ] || hold_start || { outcome openmower error hold; return 1; }
     if ! quiet; then
       log "openmower: started on $tag and not seen running yet, the mower isn't idle: looked at again later"
@@ -4679,6 +4694,7 @@ build_done() {
   status "gone_$1"
   status "$1_image" "$(image_of "$(box "$1")")"
   status "$1_built" "$2"
+  runs_now "$1" "$2"
   release_name "$1" "$3" "$4"
   [ -n "$5" ] && status "$1_base_id" "$(id_of "$5")"
   status "$1_rebuild"
@@ -4701,7 +4717,7 @@ check_build() {
     return
   fi
   built=$(built_of "$1")
-  status "$1_running" "${built:-?}" "$(day_of "$(image_of "$c")")"
+  runs_now "$1" "$built"
   status "$1_source" github
   # (whether there's a stable release to pick, for the planner. without an answer it stays as it was)
   if [ "$1" = planner ] && st=$(stable_release_of "$1"); then
@@ -5625,7 +5641,6 @@ status started "$(now)" "$(image_of "$ME")"
 status embed 1
 # (?held is answered: MowBite needn't wait for one that never comes)
 # form: status held 1
-status held 1
 # (what a stop halfway left of a request or a look)
 status taken
 status looking
