@@ -1275,7 +1275,8 @@ until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 60
 docker stop -t 0 "$P-om" > /dev/null
 [ "$(docker inspect -f '{{.State.Status}}' "$P-om")" = exited ] || bad "it isn't off: $(docker inspect -f '{{.State.Status}}' "$P-om")"
 power_on
-until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 120 && until_true "'stopping' not in s and s.get('mower') == '1'" 120 && ok "during a restart from its page: started again too" ||
+until_sh "docker ps --format '{{.Names}}' | grep -qx '$P-om'" 120 && until_sh '[ -n "$(kept robot_state/json)" ]' 60 &&
+  until_true "'stopping' not in s and s.get('mower') == '1'" 120 && ok "during a restart from its page: started again too" ||
   bad "after a restart: $(docker inspect -f '{{.State.Status}}' "$P-om"), $(val "s.get('stopping')")"
 
 say "OpenMower without a copy, the planner built again on it"
