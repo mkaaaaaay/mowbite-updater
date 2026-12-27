@@ -282,6 +282,9 @@ network.
 - `POST ?nokeep=openmower`: OpenMower without a copy of the version that runs, only while `status.openmower_nokeep`
   offers it (`yes ...`). When the offer ends with two firmware versions, the board's firmware goes with it and only
   `?nokeep_both=openmower` is taken. `status.nokeep_fw` then says what the board has
+- `POST ?both=openmower`: installs the new OpenMower version and the mainboard firmware it needs in one go, only while
+  `status.openmower_both` is set
+- `POST ?fw=openmower`: retries the firmware after a failed rollback, only while `status.openmower_fw_put` is set
 - `POST ?switch=os`: MowBite OS in OpenMower's place, only while `status.os_switch` offers it (`yes`). `?switch=openmower`:
   back to OpenMower, while it runs MowBite OS (`?switch=anyway`: with an emergency stop that can't be reset there, or
   after `status.os` said `error silent`). It takes the newest stable release of the OS (`status.os_release`), the
