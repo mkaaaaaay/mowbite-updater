@@ -724,10 +724,12 @@ function notTaken(e, none) {
   if (said === 'failed') return tr("The updater couldn't save that.");
   return tr(none);
 }
+// the requests that update one part: on its own, without a copy, with the board's firmware, only that once more
+const UPDATES = ['now', 'nokeep', 'both', 'nokeep_both', 'fw'];
 // where a request without an answer is said: on the card it was tapped on
 function whereOf(query) {
   const [k, v] = query.split('=');
-  if ((k === 'now' || k === 'back' || k === 'nokeep' || k === 'both' || k === 'nokeep_both' || k === 'fw') && v) return v;
+  if ((k === 'back' || UPDATES.includes(k)) && v) return v;
   if (k === 'data' && v) return wordOf(query).slice('data:'.length);
   if (k === 'self') return 'updater';
   if (k === 'switch') return 'os';
@@ -1379,7 +1381,7 @@ const more = (key, label, ...body) => h('details', {class: 'more', open: openMor
 function waiting(id) {
   const prog = progressNow();
   const parts = runParts();
-  if (parts.includes(id)) return !prog && parts.indexOf(id) === 0 ? {step: 'prepare', since: askedSince('now:' + id) || askedSince('now:all')} : null;
+  if (parts.includes(id)) return !prog && parts.indexOf(id) === 0 ? {step: 'prepare', since: askedUpdate(id) || askedSince('now:all')} : null;
   const back = askedSince('back:' + id);
   if (back !== null) return {step: 'back', since: back};
   const data = askedSince('data:' + id);
@@ -1387,12 +1389,12 @@ function waiting(id) {
   const t = askedUpdate(id);
   return t !== null ? {step: 'prepare', since: t} : null;
 }
-// its update asked for on its own, with or without a copy
-const askedUpdate = (id) => [id === 'updater' ? 'self' : 'now:' + id, 'nokeep:' + id, 'both:' + id, 'nokeep_both:' + id, 'fw:' + id].map(askedSince).find((t) => t !== null) ?? null;
+// its update asked for on its own
+const askedUpdate = (id) => (id === 'updater' ? ['self'] : UPDATES.map((k) => k + ':' + id)).map(askedSince).find((t) => t !== null) ?? null;
 // its getting ready counted from the tap, not from when the updater got to it
 function fromTap(p) {
   if (p.step !== 'prepare') return p;
-  const t = askedSince(p.part === 'updater' ? 'self' : 'now:' + p.part) || askedSince('now:all');
+  const t = askedUpdate(p.part) || askedSince('now:all');
   return t && t < p.since ? {...p, since: t} : p;
 }
 // the bar of the step it's on, moving while there's no percent, and under it how far and its time
@@ -1578,9 +1580,9 @@ function missing() {
 // check_failed: on it, its lock for driving by itself closed. os_emergency: an emergency on it. os_sounds quiet: the board's own sounds not back from it
 const osBusy = () => !!(S('switch_os') || S('os_ran'));
 const osUndo = () => S('switch_os').startsWith('os back ');
-// a part left alone next to MowBite OS: OpenMower, what was stopped or deleted with it
 // a new version for it that an update of all does
 const hasNews = (p) => ['yes', 'switch'].includes(avail(p.id)) && !osParked(p);
+// a part left alone next to MowBite OS: OpenMower, what was stopped or deleted with it
 const osParked = (p) => osBusy() && (p.kind === 'openmower' || S('os_ran').split(' ').some((x) => x.startsWith(p.container + ':')) || !!S('gone_' + p.id));
 // which way it goes while it's asked for or runs: 'os' there, 'openmower' back
 const osTap = () => (askedSince('switch:os') !== null ? askedSince('switch:os') : askedSince('switch:openmower'));

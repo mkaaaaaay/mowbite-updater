@@ -419,6 +419,14 @@ const STATUS = JSON.stringify({
       if (!/conf count 0\n$/.test(sent)) bad('the count not turned off: ' + sent);
     }
   }
+  // getting ready counted from the tap, whatever asked for it
+  for (const [word, part] of [['now', 'openmower'], ['nokeep', 'openmower'], ['both', 'openmower'], ['nokeep_both', 'openmower'], ['fw', 'openmower'], ['self', 'updater']]) {
+    const what = word === 'self' ? 'self' : word + ':' + part;
+    answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, os_ran: '', os_switch: '', taken: '100 ' + what, run_parts: ''}})};
+    await run('load()');
+    const p = run("fromTap({part: '" + part + "', step: 'prepare', since: 130})");
+    if (p.since !== 100) bad('ready since ' + p.since + ' after ' + what);
+  }
   // back on OpenMower with its own map: why
   for (const [why, want] of [['datum', 'reference point'], ['empty', 'has no areas'], ['unsafe', 'area mowed'], ['silent', 'its own map']]) {
     answer = {status: 200, text: JSON.stringify({...room, status: {...room.status, os: 'back 1 old ' + why, os_switch: 'no firmware', os_ran: ''}})};
