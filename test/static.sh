@@ -17,6 +17,8 @@ for f in updater.sh lib.sh self.sh calib.sh data.sh www/cgi-bin/updater www/cgi-
   docker run --rm --memory 2g --memory-swap 2g -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.11.0 -s sh -e SC1091,SC3043,SC2034,SC2015,SC2016,SC2153 "/mnt/$f" || sc=1
 done
 if [ $sc = 0 ]; then ok shellcheck; else bad shellcheck; fi
+# (docker inspect takes an image of that name when the container is gone)
+if ! grep -nE 'docker inspect ["$-]' updater.sh lib.sh self.sh calib.sh data.sh www/cgi-bin/updater; then ok inspect; else bad inspect "docker container inspect or docker image inspect"; fi
 if node --check www/app.js; then ok app.js; else bad app.js; fi
 if node test/page.js; then ok page.js; else bad page.js; fi
 if sh test/data.sh; then ok data.sh; else bad data.sh; fi
