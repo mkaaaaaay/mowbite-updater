@@ -657,6 +657,7 @@ case $r in
 *"Cache-Control: no-cache"*'<script src="app.js?v='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'"></script>'*) ok "its page, asked for again each time" ;;
 *) bad "its page: $(printf '%s' "$r" | head -n 4 | tr '\n' ' ')" ;;
 esac
+[ "$(val "s.get('held')")" = 1 ] && ok "it says that it answers ?held" || bad "whether it answers ?held: $(val "s.get('held')")"
 # settings from two places at the same time: one after the other, each one it took is there. one that waited 5 s for its
 # turn is turned down (failed) and taken when it's sent again
 ids="openmower planner mowbite $APP $APP2 $APP3"

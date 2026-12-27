@@ -73,6 +73,7 @@ form status <part>_stable yes|no, also of the planner's build
 form status count os
 form status freed img:<id> refused <unix> gone|not_docked|registry|github|keep
 form status freed img:<id>|all|cache done <unix> <MB free before> <after>
+form status held 1
 form status mode refused <unix s> stopped|os_host|no_params|missing_mower_logic|not_a_block_mower_logic (else another why of calib.sh, _ for its spaces)
 form status mode written|same <unix s>
 form status mode_value 0|1|2|none|other|-, automatic_mode as the file has it: none when it hasn't, - when the file can't be read
@@ -189,6 +190,7 @@ status embed
 status freed
 status gone_<part>
 status gone_openmower
+status held
 status looking
 status mode
 status mode_value
