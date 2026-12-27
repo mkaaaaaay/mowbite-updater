@@ -190,7 +190,6 @@ status embed
 status freed
 status gone_<part>
 status gone_openmower
-status held
 status looking
 status mode
 status mode_value

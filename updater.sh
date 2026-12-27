@@ -5639,8 +5639,6 @@ fi
 status started "$(now)" "$(image_of "$ME")"
 # (its page can be embedded, in MowBite's settings)
 status embed 1
-# (?held is answered: MowBite needn't wait for one that never comes)
-# form: status held 1
 # (what a stop halfway left of a request or a look)
 status taken
 status looking

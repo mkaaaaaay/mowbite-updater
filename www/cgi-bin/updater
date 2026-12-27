@@ -14,6 +14,8 @@
 #                       with what's built on it, then the new one downloaded within the next minute. only while its
 #                       status offers it (<part>_nokeep). ?nokeep_both=<part>: the same with the board's firmware, when
 #                       the offer names it, then only this one
+#   POST ?both=<part>   OpenMower's new version and the board's firmware it needs in one go, only while its status offers it
+#                       (<part>_both). ?fw=<part>: the firmware once more after a way back that failed (<part>_fw_put)
 #   POST ?data=<part>-<unix> a part's data kept at that time (before an update, or before data was put back) back
 #                       within the next minute, idle in the dock, what it has now kept first. the copies themselves
 #                       stay on the mower, never handed out here (mower_params.yaml has the ntrip login)
@@ -55,6 +57,7 @@ jstr() { tr -d '\000-\010\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/ /g'; }
 # (and it's woken up: it looks at once, not within the minute)
 request() { mkdir -p "$STATE" && echo "$1" >> "$REQ" && { kill -USR1 1 2> /dev/null || :; } && plain ok; }
 is_part() { valid "$1" "$ID" && part_ids | grep -qx "$1"; }
+is_om() { is_part "$1" && [ "$(kind "$1")" = openmower ]; }
 # only on a name or address of the home network: a page elsewhere whose name it points at the mower (dns rebinding)
 # asks with that name. no Host (a program), localhost (docker's host.docker.internal too), private addresses (tailscale's too), names without a dot or with
 # a home network's ending, the hosts of MOWBITE_ORIGINS
@@ -148,11 +151,11 @@ POST)
   # (with the board's firmware only under its own name: an app that doesn't know of it can't ask for it unsaid)
   nokeep=* | nokeep_both=*)
     if [ -n "$(get "${p}_nokeep" | cut -d' ' -f7)" ]; then w=nokeep_both; else w=nokeep; fi
-    is_part "$p" && [ "$(kind "$p")" = openmower ] && [ "$(get "${p}_nokeep" | cut -d' ' -f1)" = yes ] && [ "${QUERY_STRING%%=*}" = $w ] && request "$w $p"
+    is_om "$p" && [ "$(get "${p}_nokeep" | cut -d' ' -f1)" = yes ] && [ "${QUERY_STRING%%=*}" = $w ] && request "$w $p"
     ;;
   # OpenMower with the board's firmware, only while offered. the firmware once more after a way back that failed
-  both=*) is_part "$p" && [ "$(kind "$p")" = openmower ] && [ -n "$(get "${p}_both")" ] && request "both $p" ;;
-  fw=*) is_part "$p" && [ "$(kind "$p")" = openmower ] && [ -n "$(get "${p}_fw_put")" ] && [ -z "$(get "pending_$p")" ] && request "fw $p" ;;
+  both=*) is_om "$p" && [ -n "$(get "${p}_both")" ] && request "both $p" ;;
+  fw=*) is_om "$p" && [ -n "$(get "${p}_fw_put")" ] && [ -z "$(get "pending_$p")" ] && request "fw $p" ;;
   check) request check ;;
   switch=os) [ "$(get os_switch | cut -d' ' -f1)" = yes ] && request "switch os" ;;
   switch=openmower)
@@ -248,7 +251,9 @@ GET)
     n=$((n + 1))
   done
   printf '],"requested":%s,"status":{' "$([ -s "$REQ" ] && echo true || echo false)"
-  jstr < "$STATUS" 2> /dev/null | awk '{k = $1; sub(/^[^ ]* ?/, ""); printf "%s\"%s\":\"%s\"", (NR > 1 ? "," : ""), k, $0}'
+  # form: status held 1
+  # (?held is answered: MowBite needn't wait for one that never comes. said here, not by a status an older version keeps)
+  { echo 'held 1'; cat "$STATUS" 2> /dev/null; } | jstr | awk '{k = $1; sub(/^[^ ]* ?/, ""); printf "%s\"%s\":\"%s\"", (NR > 1 ? "," : ""), k, $0}'
   printf '},"room":{"items":['
   grep '^img ' "$STATE/room" 2> /dev/null | jstr | awk '$3 ~ /^[0-9]+$/ {printf "%s{\"id\":\"%s\",\"bytes\":%s,\"refs\":\"%s\",\"kind\":\"%s\"}", (n++ ? "," : ""), $2, $3, $4, $5}'
   printf '],"cache":%s},"containers":[' "$(sed -n 's/^cache //p' "$STATE/room" 2> /dev/null | grep -x '[0-9][0-9]*' || echo 0)"
