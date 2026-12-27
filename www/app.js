@@ -258,8 +258,8 @@ const DE = {
     'nicht gemacht: Der Zeitplan startet den Mäher {when}, bis dahin bleibt OpenMower, wie es ist',
   'not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.':
     'nicht automatisch gestartet: OpenMower ist im Automatikmodus und pausiert oder wartet möglicherweise wegen Regen. Ein Neustart beendet das, und der Mäher würde von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
-  'not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.':
-    'nicht automatisch gestartet: In mower_params.yaml ist der Automatikmodus eingestellt, gerade läuft OpenMower aber in einem anderen Modus. Nach einem Neustart könnte der Mäher von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
+  'not started automatically: OpenMower\'s configuration is set to automatic mode, but the mower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.':
+    'nicht automatisch gestartet: In der OpenMower-Konfiguration ist der Automatikmodus eingestellt, gerade läuft der Mäher aber in einem anderen Modus. Nach einem Neustart könnte der Mäher von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
   'not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.':
     'nicht automatisch gestartet: Ob OpenMower pausiert ist, ließ sich nicht prüfen. Ein Neustart würde eine Pause beenden, und der Mäher könnte von selbst losfahren. Tippe auf „Aktualisieren“, um das Update trotzdem zu starten.',
   'not restarted: since you tapped, OpenMower was paused or its mode was changed. After a restart, the mower could have started moving on its own. Tap again if you want to restart anyway.':
@@ -269,8 +269,8 @@ const DE = {
   'Checking whether OpenMower is paused…': 'Es wird geprüft, ob OpenMower pausiert ist…',
   'OpenMower is in automatic mode and paused, or may be waiting because of rain. The restart will end that, and the mower can then start moving on its own.':
     'OpenMower ist im Automatikmodus und pausiert oder wartet möglicherweise wegen Regen. Der Neustart beendet das, danach kann der Mäher von selbst losfahren.',
-  'mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After the restart, the mower can start moving on its own.':
-    'In mower_params.yaml ist der Automatikmodus eingestellt, gerade läuft OpenMower aber in einem anderen Modus. Nach dem Neustart kann der Mäher von selbst losfahren.',
+  "OpenMower's configuration is set to automatic mode, but the mower is currently in a different mode. After the restart, the mower can start moving on its own.":
+    'In der OpenMower-Konfiguration ist der Automatikmodus eingestellt, gerade läuft der Mäher aber in einem anderen Modus. Nach dem Neustart kann der Mäher von selbst losfahren.',
   "Couldn't check whether OpenMower is paused. The restart will end any pause, and the mower can then start moving on its own.":
     'Ob OpenMower pausiert ist, ließ sich nicht prüfen. Der Neustart beendet eine Pause, danach kann der Mäher von selbst losfahren.',
   'Restart anyway': 'Trotzdem neu starten',
@@ -762,7 +762,7 @@ function heldLook() {
 }
 const HELD = {
   paused: 'OpenMower is in automatic mode and paused, or may be waiting because of rain. The restart will end that, and the mower can then start moving on its own.',
-  automatic: 'mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After the restart, the mower can start moving on its own.',
+  automatic: "OpenMower's configuration is set to automatic mode, but the mower is currently in a different mode. After the restart, the mower can start moving on its own.",
   params: "Couldn't check whether OpenMower is paused. The restart will end any pause, and the mower can then start moving on its own.",
 };
 const asking = (where) => !!before && !!before.why && whereOf(before.query) === where;
@@ -1073,7 +1073,7 @@ function result(p) {
         ? "not restarted: right before the restart, couldn't check whether OpenMower is paused. Tap again if you want to restart anyway."
         : 'not restarted: since you tapped, OpenMower was paused or its mode was changed. After a restart, the mower could have started moving on its own. Tap again if you want to restart anyway.'));
       if (rest[0] === 'paused') return warn(tr('not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.'));
-      if (rest[0] === 'automatic') return warn(tr('not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.'));
+      if (rest[0] === 'automatic') return warn(tr('not started automatically: OpenMower\'s configuration is set to automatic mode, but the mower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'params') return warn(tr('not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.'));
       if (rest[0] === 'firmware') return warn(tr("nothing changed: this version isn't compatible with the firmware on the mower's board"));
       if (rest[0] === 'fw_none') return warn(tr('nothing changed: no matching firmware found'));

@@ -180,7 +180,7 @@ const STATUS = JSON.stringify({
   if (b.textContent !== 'Really delete? About 2.0 GB free afterward.') bad('make room: the room after it not asked: ' + b.textContent);
   run('sure = null');
   // OpenMower not restarted by itself: paused on automatic, or not saying
-  for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'mower_params.yaml is set to automatic'], ['params', "couldn't read whether"]]) {
+  for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'configuration is set to automatic'], ['params', "couldn't read whether"]]) {
     room.status.openmower = 'error ' + why;
     answer = {status: 200, text: JSON.stringify(room)};
     await run('load()');
@@ -211,7 +211,7 @@ const STATUS = JSON.stringify({
     await wait(20);
     if (posts.join() !== 'held,' + query) bad(query + ': nothing ended, not asked for: ' + posts);
     // (paused: the question, nothing before it, cancelled for good)
-    for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'mower_params.yaml is set'], ['params', "Couldn't check whether"]]) {
+    for (const [why, want] of [['paused', 'automatic mode and paused'], ['automatic', 'configuration is set to automatic'], ['params', "Couldn't check whether"]]) {
       posts.length = 0;
       run('asked = false; before = null');
       run(`ask('${query}')`);
