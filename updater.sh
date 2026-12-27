@@ -996,7 +996,7 @@ layers_full() {
           # (busybox's wget only takes a part of a file as the rest of one it has)
           truncate -s $((size - 4)) "$f" &&
             wget -c -q -T 15 --header "Authorization: Bearer $token" -O "$f" "https://ghcr.io/v2/${1#*/}/blobs/$digest" 2>/dev/null &&
-            [ "$(wc -c < "$f")" -eq "$size" ] && full=$(od -An -tu4 -j $((size - 4)) "$f" | tr -d ' ')
+            [ "$(stat -c %s "$f")" -eq "$size" ] && full=$(od -An -tu4 -j $((size - 4)) "$f" | tr -d ' ')
           rm -f "$f"
         fi
         awk -v s="$size" -v f="${full:-0}" 'BEGIN {printf "%.0f\n", (f + 0 < s + 0 || s + 0 > 800000000) ? s * 5 : s + f * 1.1}'
